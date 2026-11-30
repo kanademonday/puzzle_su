@@ -224,7 +224,7 @@ button.cp{padding:0 5px;font-size:12px;line-height:20px;border-radius:5px;margin
     <div id="ewrap">
       <canvas id="ecv"></canvas>
       <div id="edrop"><div style="font-size:34px">🖼️</div><div><b>Pilih, seret, atau tempel (Ctrl+V)</b> gambar SU di sini</div><button id="bImg2" type="button" class="pri">Pilih gambar</button></div>
-      <div id="pop" hidden><input id="popIn" placeholder="nomor tetangga"><button id="popOk" class="pri">OK</button><button id="popDel" class="dan">🗑</button><div id="popChips"></div></div>
+      <div id="pop" hidden><input id="popIn" placeholder="no. persil tetangga"><input id="popHak" placeholder="no. hak (opsional)" style="width:100%;flex:1 1 100%;order:5"><button id="popOk" class="pri">OK</button><button id="popDel" class="dan">🗑</button><div id="popChips"></div></div>
     </div>
     <div class="ehint" id="eHint"></div>
    </div>
@@ -338,11 +338,19 @@ const opsiKel=pilih=>'<option value="">— pilih kelurahan —</option>'+WIL_SMD
 const namaPetaKel=p=>p?p.nama+(p.kel?` · Kel. ${p.kel}`:''):'?';
 function petaDariNama(nama,kel){nama=nama.trim();let p=S.peta.find(q=>q.nama.toLowerCase()===nama.toLowerCase());
   if(!p){p={id:uid(),nama,dibuat:Date.now(),kel:kel||''};S.peta.push(p);dbPut('peta',p)}else if(kel&&!p.kel){p.kel=kel;dbPut('peta',p)}return p} // kelurahan peta lama tidak ditimpa
+/* No. Hak tetangga: unik per kelurahan → bisa menyambung ke bidang di PETA ANALOG LAIN, asal kelurahannya sama */
+const kelBidang=b=>(S.peta.find(p=>p.id===b.petaId)||{}).kel||'';
+const labelTet=t=>(t.no||'')+(t.hak?(t.no?' · ':'')+'H'+t.hak:'');
+// bidang tujuan sebuah tanda tetangga: di peta yang sama lewat nomor persil, atau lewat No. Hak di kelurahan yang sama
+function tujuanTet(A,t){const pk=A.petaId,n=norm(t.no);
+  if(n){const x=S.bidang.find(x=>x!==A&&x.petaId===pk&&norm(x.no)===n);if(x)return x}
+  if(t.hak){const kel=kelBidang(A),xs=S.bidang.filter(x=>x!==A&&x.hak===t.hak&&(x.petaId===pk||(kel&&kelBidang(x)===kel)));return xs.find(x=>x.petaId===pk)||xs[0]||null}
+  return null}
 function infoTetangga(daftar){ // daftar bidang dalam satu peta
   const ada=new Map();daftar.forEach(b=>ada.set(norm(b.no),b));
   const kosong=new Map(),garis=[];
-  for(const b of daftar)for(const t of b.tetangga||[]){const n=norm(t.no);if(!n)continue;const w=keDunia(b,[t.x,t.y]);
-    const tg=ada.get(n);if(tg){if(tg!==b)garis.push({dari:b,ke:tg,w})}
+  for(const b of daftar)for(const t of b.tetangga||[]){const n=norm(t.no);if(!n){if(t.hak){const tg=daftar.find(x=>x!==b&&x.hak===t.hak);if(tg)garis.push({dari:b,ke:tg,w:keDunia(b,[t.x,t.y])})}continue}const w=keDunia(b,[t.x,t.y]);
+    const tg=ada.get(n)||(t.hak?daftar.find(x=>x!==b&&x.hak===t.hak):null);if(tg){if(tg!==b)garis.push({dari:b,ke:tg,w})}
     else{if(!kosong.has(n))kosong.set(n,{no:t.no.trim(),titik:[]});kosong.get(n).titik.push({w,pemilik:b})}}
   return{ada,kosong,garis}}
 
@@ -395,7 +403,8 @@ function susunTata(daftar,bebas){
   const H=G.map(hull),Rd=G.map(g=>Math.max(...g.map(v=>Math.hypot(v[0],v[1]))));
   const sup=(g,u)=>g.reduce((m,v)=>Math.max(m,v[0]*u[0]+v[1]*u[1]),-Infinity);
   const K=[],tanda=nodes.map(()=>[]);
-  daftar.forEach((A,i)=>(A.tetangga||[]).forEach(t=>{const j=idx.get(norm(t.no));if(j===undefined||j===i)return;
+  const idxHak=new Map(daftar.filter(b=>b.hak).map((b,i)=>[b.hak,daftar.indexOf(b)]));
+  daftar.forEach((A,i)=>(A.tetangga||[]).forEach(t=>{let j=norm(t.no)?idx.get(norm(t.no)):undefined;if((j===undefined||nodes[j].ghost)&&t.hak&&idxHak.has(t.hak))j=idxHak.get(t.hak);if(j===undefined||j===i)return;
     const co=Math.cos(A.rot),si=Math.sin(A.rot),mx=(t.x-A.c[0])*A.s,my=(t.y-A.c[1])*A.s,m=[mx*co-my*si,mx*si+my*co],L=Math.hypot(m[0],m[1]);if(L<1e-6)return;
     const u=[m[0]/L,m[1]/L],jar=sup(G[i],u)+sup(G[j],[-u[0],-u[1]]);K.push({i,j,d:[u[0]*jar,u[1]*jar]});tanda[j].push([A.x+u[0]*jar,A.y+u[1]*jar])}));
   const lama=(petaObj&&petaObj.bayangan)||{};
@@ -446,10 +455,13 @@ function jarakBidang(A,B){const a=A.poly.map(q=>keDunia(A,q)),b=B.poly.map(q=>ke
   for(let i=0;i<a.length;i++){const a1=a[i],a2=a[(i+1)%a.length];for(let j=0;j<b.length;j++){const b1=b[j],b2=b[(j+1)%b.length];
     if(silang(a1,a2,b1,b2))return 0;m=Math.min(m,jtSeg(a1,b1,b2),jtSeg(a2,b1,b2),jtSeg(b1,a1,a2),jtSeg(b2,a1,a2))}}return m}
 function hubung(a,b){if(jarakBidang(a,b)<=TOL_DEMPET)return 'dempet';
-  if((a.tetangga||[]).some(t=>norm(t.no)===norm(b.no))||(b.tetangga||[]).some(t=>norm(t.no)===norm(a.no)))return 'su';return null}
+  if((a.tetangga||[]).some(t=>norm(t.no)===norm(b.no)||(t.hak&&t.hak===b.hak))||(b.tetangga||[]).some(t=>norm(t.no)===norm(a.no)||(t.hak&&t.hak===a.hak)))return 'su';return null}
 // tingkat 1: menempel bidang sudah landing • tingkat 2: menempel tingkat 1 • tingkat 3: menempel tingkat 2, dan semua yang menyambung terus darinya tetap tingkat 3
-function kandidatLanding(){const d=bidangAktif(),L=d.filter(b=>b.status==='landing'||b.offline),B=d.filter(b=>b.status!=='landing'&&!b.offline),hasil=[],lv1=[];
-  const cek=(b,acuan,level)=>{const dempet=[],su=[];for(const l of acuan){const h=hubung(b,l);if(h==='dempet')dempet.push(l);else if(h==='su')su.push(l)}
+const hakLink=(a,b)=>(a.tetangga||[]).some(t=>t.hak&&t.hak===b.hak)||(b.tetangga||[]).some(t=>t.hak&&t.hak===a.hak);
+function kandidatLanding(){const d=bidangAktif(),kel=petaAktif()?.kel||'',B=d.filter(b=>b.status!=='landing'&&!b.offline),hasil=[],lv1=[];
+  // bidang sudah landing di PETA LAIN (kelurahan sama) yang tersambung lewat No. Hak juga jadi sumber
+  const L=[...d.filter(b=>b.status==='landing'||b.offline),...(kel?S.bidang.filter(x=>x.petaId!==S.aktif&&(x.status==='landing'||x.offline)&&x.hak&&kelBidang(x)===kel&&d.some(b=>hakLink(b,x))):[])];
+  const cek=(b,acuan,level)=>{const dempet=[],su=[];for(const l of acuan){const h=l.petaId!==b.petaId?(hakLink(b,l)?'su':null):hubung(b,l);if(h==='dempet')dempet.push(l);else if(h==='su')su.push(l)}
     if(dempet.length||su.length){if(!b.tidakAda)hasil.push({b,dempet,su,level});return true}return false}; // coklat: tidak dipakai, tapi tetap penyambung
   B.forEach(b=>{if(cek(b,L,1))lv1.push(b)});const lv2=[];B.forEach(b=>{if(!lv1.includes(b)&&cek(b,lv1,2))lv2.push(b)});
   let acuan=lv2;const sdh=new Set([...lv1,...lv2]);
@@ -520,7 +532,7 @@ function gambar(){
     label(b.no+(b.raguPeta?' ❓':''),s[0],s[1],'#fff',(b===S.sel?COL.sel:kd?wK(kd):wB(b))+'f0',13);ctx.globalAlpha=1}
   // tetangga yang dicatat dari SU bidang terpilih (termasuk yang sudah didigitasi)
   if(S.sel&&daftar.includes(S.sel))(S.sel.tetangga||[]).forEach(t=>{const s=w2s(keDunia(S.sel,[t.x,t.y]));
-    ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(s[0],s[1],5,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();label(t.no,s[0],s[1]-15,'#7c4a03','#fff3d6f2',12)});
+    ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(s[0],s[1],5,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();label(labelTet(t),s[0],s[1]-15,'#7c4a03','#fff3d6f2',12)});
   if(S.sel&&S.sel.petaId===S.aktif){const b=S.sel,h=w2s(posHandle(b)),c=w2s([b.x,b.y]);
     ctx.strokeStyle=COL.sel;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(h[0],h[1]);ctx.stroke();
     ctx.fillStyle=b.kunci?'#9aa3b2':COL.sel;ctx.beginPath();ctx.arc(h[0],h[1],8,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(b.kunci?'🔒':'⟳',h[0],h[1]+.5)}
@@ -599,7 +611,7 @@ function renderSide(pesan,kosong){VER++;
     h+=`<h3>🎯 Kandidat landing (${k.length})</h3><div class="empty" style="padding:0 0 6px"><i class="dot" style="display:inline-block;background:${COL.kand}"></i> <b>Tingkat 1 (${n1})</b>: menempel langsung dengan bidang sudah landing atau sudah dilandingkan offline.<br>
       <i class="dot" style="display:inline-block;background:${COL.kand2}"></i> <b>Tingkat 2 (${n2})</b>: menempel dengan bidang tingkat 1.<br>
       <i class="dot" style="display:inline-block;background:${COL.kand3}"></i> <b>Tingkat 3 (${n3})</b>: menempel dengan bidang tingkat 2, dan semua yang menyambung terus darinya.<br><span style="font-size:11px">Menempel = berdempetan di puzzle, atau bertetangga menurut SU.</span></div>
-    <div class="list">${k.length?k.map(x=>`<div class="it" data-id="${x.b.id}"><i class="dot" style="background:${wl(x.level)}"></i>${esc(x.b.no)}<small>${x.level>1?'T'+x.level+' lewat ':''}${x.dempet.length?'dempet: '+x.dempet.map(l=>esc(l.no)).join(', '):''}${x.su.length?(x.dempet.length?' • ':'')+'tetangga SU: '+x.su.map(l=>esc(l.no)).join(', '):''}</small></div>`).join(''):'<div class="empty">Belum ada. Tandai dulu bidang yang sudah landing.</div>'}</div>`}
+    <div class="list">${k.length?k.map(x=>`<div class="it" data-id="${x.b.id}"><i class="dot" style="background:${wl(x.level)}"></i>${esc(x.b.no)}<small>${x.level>1?'T'+x.level+' lewat ':''}${x.dempet.length?'dempet: '+x.dempet.map(l=>esc(l.no)).join(', '):''}${x.su.length?(x.dempet.length?' • ':'')+'tetangga SU: '+x.su.map(l=>esc(l.no)+(l.petaId!==S.aktif?' ('+esc(S.peta.find(p=>p.id===l.petaId)?.nama||'')+')':'')).join(', '):''}</small></div>`).join(''):'<div class="empty">Belum ada. Tandai dulu bidang yang sudah landing.</div>'}</div>`}
   if(pesan){h+=`<h3>Info</h3><div class="selbox">${pesan}${kosong?`<div style="margin-top:8px"><button class="pri" id="addFor">+ Masukkan SU nomor ${esc(kosong.no)}</button></div>`:''}</div>`}
   if(S.antrian.length){const q=S.antrian;
     const kurang=q.filter(a=>a.status!=='proses'&&!a.aiTunggu&&(a.pesan||!a.luas)),nTunggu=q.filter(a=>a.aiTunggu).length;
@@ -617,10 +629,10 @@ function renderSide(pesan,kosong){VER++;
     <div style="font-size:12px;margin-top:4px;line-height:1.9">No. SU: <b>${esc(b.su||'–')}</b>${cpBtn(suTanpaTahun(b))}<br>No. Hak: <b>${esc(b.hak||'–')}</b>${cpBtn(b.hak)}<br>NIB: <b>${esc(b.nib||'–')}</b>${cpBtn(b.nib)}</div>
     ${b.catatan?`<div style="font-size:12px;margin-top:4px">${esc(b.catatan)}</div>`:''}
     <label>Tetangga yang dicatat dari SU ini</label>
-    ${(b.tetangga||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:4px">${b.tetangga.map(t=>{const o=d.find(x=>x!==b&&norm(x.no)===norm(t.no));
+    ${(b.tetangga||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:4px">${b.tetangga.map((t,ti)=>{const o=tujuanTet(b,t),lain=o&&o.petaId!==b.petaId;
       const gaya=o?(o.status==='landing'?`border-color:${COL.landing};background:#e7f6ed`:`border-color:${COL.belum};background:#fdf0e3`):`border:1px dashed ${COL.kosong};background:#f4f5f7`;
-      return `<button class="chip" data-tn="${esc(norm(t.no))}" style="${gaya}" title="${o?(o.status==='landing'?'sudah didigitasi, sudah landing':'sudah didigitasi, belum landing'):'belum ada SU-nya'}">${esc(t.no)}</button>`}).join('')}</div>
-      <div style="font-size:11px;color:var(--mut);margin-top:3px">hijau = sudah landing • oranye = belum landing • putus-putus = belum ada SU</div>`:'<div class="empty" style="padding:0">Tidak ada nomor tetangga tercatat.</div>'}
+      return `<button class="chip" data-tn="${esc(norm(t.no))}" data-ti="${ti}" style="${gaya}" title="${o?(o.status==='landing'?'sudah didigitasi, sudah landing':'sudah didigitasi, belum landing'):'belum ada SU-nya'}${lain?' – di peta '+esc(S.peta.find(p=>p.id===o.petaId)?.nama||''):''}">${lain?'🔗 ':''}${esc(labelTet(t))}${lain?' → '+esc(o.no)+' ('+esc(S.peta.find(p=>p.id===o.petaId)?.nama||'')+')':''}</button>`}).join('')}</div>
+      <div style="font-size:11px;color:var(--mut);margin-top:3px">hijau = sudah landing • oranye = belum landing • putus-putus = belum ada SU • H = No. Hak • 🔗 = bidang di peta analog lain (kelurahan sama)</div>`:'<div class="empty" style="padding:0">Tidak ada nomor tetangga tercatat.</div>'}
     <div class="radio" style="margin-top:8px"><label class="stb"><input type="radio" name="sSt" value="belum" ${b.status!=='landing'?'checked':''}><span>Belum landing</span></label><label class="stl"><input type="radio" name="sSt" value="landing" ${b.status==='landing'?'checked':''}><span>Sudah landing</span></label></div>
     <label class="chk" style="margin-top:6px;color:#b45309;font-weight:600"><input type="checkbox" id="sRagu" ${b.raguPeta?'checked':''}> ❓ Ragu peta analognya sama</label>
     ${b.status!=='landing'?`<label class="chk" style="color:${COL.off};font-weight:600"><input type="checkbox" id="sOff" ${b.offline?'checked':''}> Sudah dilandingkan offline (sudah kuproses)</label>
@@ -668,9 +680,9 @@ function renderSide(pesan,kosong){VER++;
   on('scl','change',()=>simpanBidang(S.sel));
   on('sEdit','click',()=>bukaEditor(S.sel));
   on('sReset','click',()=>kembalikanPerkiraan(S.sel));
-  side.querySelectorAll('[data-tn]').forEach(el=>el.addEventListener('click',()=>{const b=S.sel,o=bidangAktif().find(x=>x!==b&&norm(x.no)===el.dataset.tn);
-    if(o)return fokus(o);const t=(b.tetangga||[]).find(t=>norm(t.no)===el.dataset.tn);if(!t)return;const w=keDunia(b,[t.x,t.y]);
-    S.view.x=cv.clientWidth/2-w[0]*S.view.z;S.view.y=cv.clientHeight/2-w[1]*S.view.z;draw();toast(`Nomor ${t.no} belum ada SU-nya`,2000)}));
+  side.querySelectorAll('[data-tn]').forEach(el=>el.addEventListener('click',()=>{const b=S.sel,t=(b.tetangga||[])[+el.dataset.ti],o=t&&tujuanTet(b,t);
+    if(o){if(o.petaId!==S.aktif){S.aktif=o.petaId;lsSet('puzzleSU.aktif',S.aktif);renderSel();fit()}return fokus(o)}if(!t)return;const w=keDunia(b,[t.x,t.y]);
+    S.view.x=cv.clientWidth/2-w[0]*S.view.z;S.view.y=cv.clientHeight/2-w[1]*S.view.z;draw();toast(`${labelTet(t)} belum ada SU-nya`,2000)}));
   on('aBidang','click',()=>salinKeAcad([S.sel]));
   on('aSemua','click',()=>salinKeAcad(bidangAktif()));
   on('gSalin','click',()=>salinGambar(S.sel));
@@ -756,7 +768,7 @@ function eDraw(){const c=ectx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,ecv.wi
   if(E.closed){const ct=i2e(pusat(E.poly));const no=$('#fNo').value.trim()||'(no. pendaftaran?)';
     c.font='600 13px system-ui';const w=c.measureText(no).width;c.fillStyle='#2563ebee';c.fillRect(ct[0]-w/2-5,ct[1]-11,w+10,22);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(no,ct[0],ct[1])}
   E.tet.forEach((t,i)=>{const q=i2e([t.x,t.y]);c.fillStyle='#f59e0b';c.beginPath();c.arc(q[0],q[1],6,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.stroke();
-    c.font='600 12px system-ui';const w=c.measureText(t.no).width;c.fillStyle='#fff8e6f0';c.fillRect(q[0]+9,q[1]-10,w+8,20);c.strokeStyle='#f59e0b';c.lineWidth=1;c.strokeRect(q[0]+9,q[1]-10,w+8,20);c.fillStyle='#7c4a03';c.textAlign='left';c.textBaseline='middle';c.fillText(t.no,q[0]+13,q[1])});
+    c.font='600 12px system-ui';const lt=labelTet(t),w=c.measureText(lt).width;c.fillStyle='#fff8e6f0';c.fillRect(q[0]+9,q[1]-10,w+8,20);c.strokeStyle='#f59e0b';c.lineWidth=1;c.strokeRect(q[0]+9,q[1]-10,w+8,20);c.fillStyle='#7c4a03';c.textAlign='left';c.textBaseline='middle';c.fillText(lt,q[0]+13,q[1])});
   if(E.drag&&E.drag.m==='crop'){const a=i2e(E.drag.a),b=i2e(E.drag.b);c.setLineDash([6,4]);c.strokeStyle='#e11d48';c.lineWidth=2;c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.setLineDash([])}}
 // Klik kanan (tanpa menyeret) / Ctrl+Z: batalkan titik terakhir di mode yang aktif
 function undoAksi(){const m=E.mode;
@@ -783,17 +795,19 @@ function potong(a,b){if(!E.img)return;const W=E.img.width,H=E.img.height;
   E.poly=E.poly.map(q=>[q[0]-x0,q[1]-y0]);E.tet=E.tet.map(t=>({...t,x:t.x-x0,y:t.y-y0}));
   const data=c.toDataURL('image/jpeg',.9);E.imgData=data;muatGambar(data,false);renderTet();setMode(E.closed?'tet':'batas');toast('Gambar dipotong. Batalkan dengan ↶ (di mode Potong).')}
 function renderTet(){const el=$('#eTet');const sisa=E.saran.filter(n=>!E.tet.some(t=>norm(t.no)===norm(n)));
-  el.innerHTML=(sisa.length?`<div class="empty" style="background:#fff8e6">Hasil baca, belum ditempatkan: <b>${sisa.map(esc).join(', ')}</b><br>Klik posisinya di gambar lalu pilih nomornya.</div>`:'')+(E.tet.length?E.tet.map((t,i)=>`<div class="it"><i class="dot" style="background:#f59e0b"></i><input data-i="${i}" value="${esc(t.no)}" style="padding:3px 6px"><button data-d="${i}" class="dan" style="padding:3px 8px">✕</button></div>`).join(''):'<div class="empty">Belum ada. Pilih mode “Nomor tetangga”, lalu klik pada gambar.</div>');
-  el.querySelectorAll('input').forEach(i=>i.addEventListener('input',()=>{E.tet[+i.dataset.i].no=i.value;eDraw()}));
+  el.innerHTML=(sisa.length?`<div class="empty" style="background:#fff8e6">Hasil baca, belum ditempatkan: <b>${sisa.map(esc).join(', ')}</b><br>Klik posisinya di gambar lalu pilih nomornya.</div>`:'')+(E.tet.length?E.tet.map((t,i)=>`<div class="it"><i class="dot" style="background:#f59e0b"></i><input data-i="${i}" value="${esc(t.no)}" placeholder="persil" style="padding:3px 6px;font-size:14px"><input data-h="${i}" value="${esc(t.hak||'')}" placeholder="no. hak" style="padding:3px 6px;font-size:14px;width:82px;flex:none"><button data-d="${i}" class="dan" style="padding:3px 8px">✕</button></div>`).join(''):'<div class="empty">Belum ada. Pilih mode “Nomor tetangga”, lalu klik pada gambar.</div>');
+  el.querySelectorAll('input[data-i]').forEach(i=>i.addEventListener('input',()=>{E.tet[+i.dataset.i].no=i.value;eDraw()}));
+  el.querySelectorAll('input[data-h]').forEach(i=>{i.addEventListener('input',()=>{E.tet[+i.dataset.h].hak=normHak(i.value);eDraw()});i.addEventListener('blur',()=>{i.value=E.tet[+i.dataset.h].hak||''})});
   el.querySelectorAll('button[data-d]').forEach(b=>b.addEventListener('click',()=>{E.tet.splice(+b.dataset.d,1);renderTet();eDraw()}))}
 function bukaPop(sx,sy,idx,pt){E.popIdx=idx;E.popPt=pt;const p=$('#pop'),W=ecv.clientWidth;p.hidden=false;p.style.left=Math.min(Math.max(4,sx+10),W-270)+'px';p.style.top=Math.max(4,sy-50)+'px';
-  $('#popIn').value=idx>=0?E.tet[idx].no:'';$('#popDel').style.display=idx>=0?'':'none';
+  $('#popIn').value=idx>=0?E.tet[idx].no:'';$('#popHak').value=idx>=0?(E.tet[idx].hak||''):'';$('#popDel').style.display=idx>=0?'':'none';
   const sisa=idx>=0?[]:E.saran.filter(n=>!E.tet.some(t=>norm(t.no)===norm(n)));
   $('#popChips').innerHTML=sisa.map(n=>`<button class="chip" type="button" data-n="${esc(n)}">${esc(n)}</button>`).join('');
   $('#popChips').querySelectorAll('button').forEach(c=>c.onclick=()=>{$('#popIn').value=c.dataset.n;okPop()});setTimeout(()=>$('#popIn').focus(),0)}
-function okPop(){const v=$('#popIn').value.trim();if(v){if(E.popIdx>=0)E.tet[E.popIdx].no=v;else E.tet.push({no:v,x:E.popPt[0],y:E.popPt[1]})}$('#pop').hidden=true;renderTet();eDraw()}
+function okPop(){const v=$('#popIn').value.trim(),h=normHak($('#popHak').value);if(v||h){if(E.popIdx>=0){E.tet[E.popIdx].no=v;E.tet[E.popIdx].hak=h}else E.tet.push({no:v,hak:h,x:E.popPt[0],y:E.popPt[1]})}$('#pop').hidden=true;renderTet();eDraw()}
 $('#popOk').onclick=okPop;
-$('#popIn').addEventListener('blur',e=>{const r=e.relatedTarget;if(r&&!$('#pop').contains(r)&&!$('#pop').hidden)okPop()}); // pindah ke isian/tombol lain = OK
+['#popIn','#popHak'].forEach(q=>$(q).addEventListener('blur',e=>{const r=e.relatedTarget;if(r&&!$('#pop').contains(r)&&!$('#pop').hidden)okPop()})); // pindah ke isian/tombol lain = OK
+$('#popHak').addEventListener('keydown',e=>{if(e.key==='Enter')okPop();if(e.key==='Escape')$('#pop').hidden=true});
 $('#popIn').addEventListener('keydown',e=>{if(e.key==='Enter')okPop();if(e.key==='Escape')$('#pop').hidden=true});
 $('#popDel').onclick=()=>{if(E.popIdx>=0)E.tet.splice(E.popIdx,1);$('#pop').hidden=true;renderTet();eDraw()};
 ecv.addEventListener('contextmenu',e=>e.preventDefault());
@@ -869,7 +883,7 @@ $('#eSave').onclick=()=>{
   if(E.imgData){if(b.img)dbDel('img',b.img);b.img=uid();dbPut('img',{id:b.img,data:E.imgData});imgEl.delete(b.img)}
   const cLama=b.c;b.petaId=p.id;b.no=no;b.status=document.querySelector('input[name=fSt]:checked').value;b.offline=b.status!=='landing'&&$('#fOff').checked;b.tidakAda=b.status!=='landing'&&!b.offline&&$('#fTdk').checked;
   b.luas=parseFloat($('#fLuas').value)||0;b.nib=$('#fNib').value.trim();b.raguPeta=$('#fRagu').checked;b.hak=normHak($('#fHak').value);b.su=$('#fSu').value.trim();b.catatan=$('#fCat').value.trim();
-  b.poly=E.poly.map(q=>[+q[0].toFixed(2),+q[1].toFixed(2)]);b.tetangga=E.tet.filter(t=>t.no.trim()).map(t=>({no:t.no.trim(),x:+t.x.toFixed(2),y:+t.y.toFixed(2)}));
+  b.poly=E.poly.map(q=>[+q[0].toFixed(2),+q[1].toFixed(2)]);b.tetangga=E.tet.filter(t=>t.no.trim()||t.hak).map(t=>({no:t.no.trim(),...(t.hak?{hak:t.hak}:{}),x:+t.x.toFixed(2),y:+t.y.toFixed(2)}));
   b.c=pusat(b.poly);b.s=hitungSkala(b);if(E.draft)b.berkas=E.draft.nama;
   let pesan='';
   if(baru||ganti){const lain=S.bidang.filter(x=>x.petaId===p.id&&x!==b);pesan=letakkanOtomatis(b,lain)}
