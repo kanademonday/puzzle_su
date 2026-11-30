@@ -1080,16 +1080,19 @@ $('#stage').addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.fil
 /* ================= KE AUTOCAD (salin polyline & gambar) ================= */
 // Koordinat AutoCAD = koordinat puzzle (meter), Y dibalik. Ukuran bidang sudah sesuai luas.
 const namaAman=t=>String(t).replace(/[^\w\-]+/g,'_');
+// LISP untuk ditempel di command line AutoCAD: bidang dibuat, lalu langsung MENEMPEL DI KURSOR (MOVE + pause); klik untuk menempatkan
 function lispBidang(daftar){const f=v=>v.toFixed(4),q=t=>String(t).replace(/["\\]/g,'');
   const bag=daftar.map(b=>{const lay=b.status==='landing'?'SU_SUDAH_LANDING':b.offline?'SU_LANDING_OFFLINE':b.tidakAda?'SU_TIDAK_ADA_SPREADSHEET':'SU_BELUM_LANDING';const v=b.poly.map(p=>keDunia(b,p));
-    return `(entmake (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(8 . "${lay}") '(100 . "AcDbPolyline") (cons 90 ${v.length}) '(70 . 1) ${v.map(w=>`(list 10 ${f(w[0])} ${f(-w[1])})`).join(' ')}))`+
-      ` (entmake (list '(0 . "TEXT") '(8 . "NO_PENDAFTARAN") (list 10 ${f(b.x)} ${f(-b.y)} 0.0) '(40 . 1.5) '(1 . "${q(b.no)}") '(72 . 1) '(73 . 2) (list 11 ${f(b.x)} ${f(-b.y)} 0.0)))`});
-  return `(progn ${bag.join(' ')} (princ "\\nPuzzle SU: ${daftar.length} bidang digambar. Ketik ZOOM lalu E bila belum terlihat.") (princ))`}
+    return `(entmake (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(8 . "${lay}") '(100 . "AcDbPolyline") (cons 90 ${v.length}) '(70 . 1) ${v.map(w=>`(list 10 ${f(w[0])} ${f(-w[1])})`).join(' ')})) (ssadd (entlast) psu:ss)`+
+      ` (entmake (list '(0 . "TEXT") '(8 . "NO_PENDAFTARAN") (list 10 ${f(b.x)} ${f(-b.y)} 0.0) '(40 . 1.5) '(1 . "${q(b.no)}") '(72 . 1) '(73 . 2) (list 11 ${f(b.x)} ${f(-b.y)} 0.0))) (ssadd (entlast) psu:ss)`});
+  const cx=daftar.reduce((a,b)=>a+b.x,0)/daftar.length,cy=daftar.reduce((a,b)=>a+b.y,0)/daftar.length;
+  return `(progn (setq psu:ss (ssadd)) ${bag.join(' ')} (princ "\\nPuzzle SU: gerakkan mouse lalu KLIK untuk menempatkan ${daftar.length} bidang (Esc lalu U = batal).")`+
+    ` (command "_.MOVE" psu:ss "" "_non" (trans (list ${f(cx)} ${f(-cy)} 0.0) 0 1) pause) (setq psu:ss nil) (princ "\\nPuzzle SU: ${daftar.length} bidang ditempatkan.") (princ))`}
 async function salinTeks(t){try{await navigator.clipboard.writeText(t);return true}catch(e){}
   const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;left:-9999px';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();return ok}
 async function salinKeAcad(daftar){if(!daftar.length)return;const ok=await salinTeks(lispBidang(daftar));
   const L=daftar.reduce((s,b)=>s+luasPoly(b.poly)*b.s*b.s,0);
-  toast(ok?`Tersalin ${daftar.length} bidang (${Math.round(L)} m²). Di AutoCAD: klik command line, Ctrl+V, Enter. Lalu MOVE/ROTATE ke lokasinya.`:'Browser menolak menyalin. Buka aplikasi dari kanademonday.github.io/puzzle_su lalu coba lagi.',6000)}
+  toast(ok?`Tersalin ${daftar.length} bidang (${Math.round(L)} m²). Di AutoCAD: klik command line, Ctrl+V, Enter → bidang menempel di kursor, klik untuk menempatkan (lalu ROTATE bila perlu).`:'Browser menolak menyalin. Buka aplikasi dari kanademonday.github.io/puzzle_su lalu coba lagi.',6000)}
 function dataKeBlob(u){const [h,d]=u.split(','),m=h.match(/:(.*?);/)[1],b=atob(d),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new Blob([a],{type:m})}
 async function dataGambar(b){const r=await dbGet('img',b.img);if(!r)throw new Error('Gambar bidang tidak ditemukan');return r.data}
 async function salinGambar(b){try{const d=await dataGambar(b);
