@@ -407,15 +407,21 @@ function susunTata(daftar,bebas){
     while(st.length){const x=st.pop();comp.push(x);adj[x].forEach(y=>{if(!seen[y]){seen[y]=true;st.push(y)}})}
     if(comp.every(x=>free[x])){const re=comp.filter(x=>x<nReal),a=re.reduce((a,x)=>adj[x].length>adj[a].length?x:a,re[0]);free[a]=false}}
   const IT=400,N=nodes.length;
+  // pasangan tetangga (bidang asli) untuk menyatukan titik sudut: titik di tengah garis lurus (pertemuan batas tetangga) disatukan dengan sudut tetangganya
+  const PAIR=[...new Map(K.filter(k=>k.i<nReal&&k.j<nReal).map(k=>{const a=Math.min(k.i,k.j),b=Math.max(k.i,k.j);return[a+'_'+b,[a,b]]})).values()];
   for(let n=0;n<IT;n++){
     if(n<IT-40){const acc=nodes.map(()=>[0,0,0]);
       K.forEach(k=>{acc[k.j][0]+=P[k.i][0]+k.d[0];acc[k.j][1]+=P[k.i][1]+k.d[1];acc[k.j][2]++;acc[k.i][0]+=P[k.j][0]-k.d[0];acc[k.i][1]+=P[k.j][1]-k.d[1];acc[k.i][2]++});
-      for(let i=0;i<N;i++)if(free[i]&&acc[i][2]){const w=nodes[i].ghost?1:.5;P[i][0]+=w*(acc[i][0]/acc[i][2]-P[i][0]);P[i][1]+=w*(acc[i][1]/acc[i][2]-P[i][1])}}
+      for(let i=0;i<N;i++)if(free[i]&&acc[i][2]){const w=nodes[i].ghost?1:n>IT*.5?.15:.5;P[i][0]+=w*(acc[i][0]/acc[i][2]-P[i][0]);P[i][1]+=w*(acc[i][1]/acc[i][2]-P[i][1])}}
     if(n>IT*.35)for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){if(!free[i]&&!free[j])continue;const r=Rd[i]+Rd[j];
       if(Math.abs(P[i][0]-P[j][0])>r||Math.abs(P[i][1]-P[j][1])>r)continue;const v=mtv(H[i],P[i],H[j],P[j]);if(!v||Math.hypot(v[0],v[1])<.02)continue;
       const gi=nodes[i].ghost,gj=nodes[j].ghost;
       if(gi&&!gj){P[i][0]-=v[0];P[i][1]-=v[1]}else if(gj&&!gi){P[j][0]+=v[0];P[j][1]+=v[1]}
-      else if(free[i]&&free[j]){P[i][0]-=v[0]/2;P[i][1]-=v[1]/2;P[j][0]+=v[0]/2;P[j][1]+=v[1]/2}else if(free[j]){P[j][0]+=v[0];P[j][1]+=v[1]}else{P[i][0]-=v[0];P[i][1]-=v[1]}}}
+      else if(free[i]&&free[j]){P[i][0]-=v[0]/2;P[i][1]-=v[1]/2;P[j][0]+=v[0]/2;P[j][1]+=v[1]/2}else if(free[j]){P[j][0]+=v[0];P[j][1]+=v[1]}else{P[i][0]-=v[0];P[i][1]-=v[1]}}
+    if(n>IT*.5)for(const[i,j]of PAIR){if(!free[i]&&!free[j])continue;let best=null,bd=Math.min(Rd[i],Rd[j])*.45;
+      for(const a of G[i])for(const c of G[j]){const dx=P[i][0]+a[0]-P[j][0]-c[0],dy=P[i][1]+a[1]-P[j][1]-c[1],dd=Math.hypot(dx,dy);if(dd<bd){bd=dd;best=[dx,dy]}}
+      if(!best||bd<.005)continue;const w=.5;
+      if(free[i]&&free[j]){P[i][0]-=best[0]*w/2;P[i][1]-=best[1]*w/2;P[j][0]+=best[0]*w/2;P[j][1]+=best[1]*w/2}else if(free[j]){P[j][0]+=best[0]*w;P[j][1]+=best[1]*w}else{P[i][0]-=best[0]*w;P[i][1]-=best[1]*w}}}
   let n=0;daftar.forEach((b,i)=>{if(free[i]&&Math.hypot(b.x-P[i][0],b.y-P[i][1])>1e-3){b.x=P[i][0];b.y=P[i][1];simpanBidang(b);n++}});
   if(petaObj){petaObj.bayangan={};nodes.forEach((nd,i)=>{if(nd.ghost)petaObj.bayangan[nd.n]={x:+P[i][0].toFixed(3),y:+P[i][1].toFixed(3)}});dbPut('peta',petaObj)}
   return{n,k:K.length,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
