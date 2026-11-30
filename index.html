@@ -177,6 +177,8 @@ button.cp{padding:0 5px;font-size:12px;line-height:20px;border-radius:5px;margin
     <input id="fPeta" list="petaList" placeholder="mis. Peta Analog Sungai Pinang Dalam 03">
     <label class="chk" style="color:#b45309"><input type="checkbox" id="fRagu"> ❓ Ragu: belum yakin bidang ini masuk peta analog ini</label>
     <datalist id="petaList"></datalist>
+    <label>Kelurahan (Kota Samarinda)</label>
+    <select id="fKel"></select>
     <label>Nomor pendaftaran bidang ini *</label>
     <input id="fNo" placeholder="isi sendiri bila tidak tertulis di SU">
     <div id="eDobel" hidden style="margin-top:4px;padding:6px 8px;border-radius:6px;background:#ffe4ea;color:#a61e4d;font-size:12px"></div>
@@ -325,8 +327,17 @@ function ambilGambar(id){ // kembalikan HTMLImageElement bila siap, kalau belum:
 /* ================= DATA ================= */
 const petaAktif=()=>S.peta.find(p=>p.id===S.aktif);
 const bidangAktif=()=>S.bidang.filter(b=>b.petaId===S.aktif);
-function petaDariNama(nama){nama=nama.trim();let p=S.peta.find(q=>q.nama.toLowerCase()===nama.toLowerCase());
-  if(!p){p={id:uid(),nama,dibuat:Date.now()};S.peta.push(p);dbPut('peta',p)}return p}
+/* Kelurahan Kota Samarinda (10 kecamatan, 59 kelurahan) untuk mengelompokkan peta analog */
+const WIL_SMD=[['Loa Janan Ilir',['Harapan Baru','Rapak Dalam','Sengkotek','Simpang Tiga','Tani Aman']],['Palaran',['Bantuas','Bukuan','Handil Bakti','Rawa Makmur','Simpang Pasir']],
+  ['Samarinda Ilir',['Pelita','Selili','Sidodamai','Sidomulyo','Sungai Dama']],['Samarinda Kota',['Bugis','Karang Mumus','Pasar Pagi','Pelabuhan','Sungai Pinang Luar']],
+  ['Samarinda Seberang',['Baqa','Gunung Panjang','Mangkupalas','Mesjid','Sungai Keledang','Tenun Samarinda']],['Samarinda Ulu',['Air Hitam','Air Putih','Bukit Pinang','Dadi Mulya','Gunung Kelua','Jawa','Sidodadi','Teluk Lerong Ilir']],
+  ['Samarinda Utara',['Budaya Pampang','Lempake','Sempaja Barat','Sempaja Selatan','Sempaja Timur','Sempaja Utara','Sungai Siring','Tanah Merah']],['Sambutan',['Makroman','Pulau Atas','Sambutan','Sindang Sari','Sungai Kapih']],
+  ['Sungai Kunjang',['Karang Anyar','Karang Asam Ilir','Karang Asam Ulu','Loa Bakung','Loa Buah','Lok Bahu','Teluk Lerong Ulu']],['Sungai Pinang',['Bandara','Gunung Lingai','Mugirejo','Sungai Pinang Dalam','Temindung Permai']]];
+const kecDari=kel=>(WIL_SMD.find(k=>k[1].includes(kel))||[''])[0];
+const opsiKel=pilih=>'<option value="">— pilih kelurahan —</option>'+WIL_SMD.map(([kec,ls])=>`<optgroup label="Kec. ${kec}">${ls.map(l=>`<option value="${l}" ${l===pilih?'selected':''}>${l}</option>`).join('')}</optgroup>`).join('');
+const namaPetaKel=p=>p?p.nama+(p.kel?` · Kel. ${p.kel}`:''):'?';
+function petaDariNama(nama,kel){nama=nama.trim();let p=S.peta.find(q=>q.nama.toLowerCase()===nama.toLowerCase());
+  if(!p){p={id:uid(),nama,dibuat:Date.now(),kel:kel||''};S.peta.push(p);dbPut('peta',p)}else if(kel&&p.kel!==kel){p.kel=kel;dbPut('peta',p)}return p}
 function infoTetangga(daftar){ // daftar bidang dalam satu peta
   const ada=new Map();daftar.forEach(b=>ada.set(norm(b.no),b));
   const kosong=new Map(),garis=[];
@@ -549,15 +560,21 @@ function tawarKosong(k){S.sel=null;S.kosongSel=norm(k.no);const pem=[...new Set(
     <div class="list" style="margin-top:6px;background:#fff">${pem.map(b=>`<div class="it" data-id="${b.id}"><i class="dot" style="background:${wB(b)}"></i>${esc(b.no)}<small>${b.status==='landing'?'sudah landing':'belum landing'}</small></div>`).join('')}</div>`,k);draw()}
 
 /* ================= PANEL SAMPING ================= */
-function renderSel(){const sel=$('#petaSel');sel.innerHTML=S.peta.length?S.peta.map(p=>`<option value="${p.id}" ${p.id===S.aktif?'selected':''}>${esc(p.nama)}</option>`).join(''):'<option>— belum ada peta analog —</option>';
-  $('#petaList').innerHTML=S.peta.map(p=>`<option value="${esc(p.nama)}">`).join('')}
+function renderSel(){const sel=$('#petaSel'),op=p=>`<option value="${p.id}" ${p.id===S.aktif?'selected':''}>${esc(p.nama)}</option>`;
+  const grup=new Map();[...S.peta].sort((a,b)=>a.nama.localeCompare(b.nama,'id',{numeric:true})).forEach(p=>{const k=p.kel||'';if(!grup.has(k))grup.set(k,[]);grup.get(k).push(p)});
+  const kunci=[...grup.keys()].sort((a,b)=>(a===''?1:0)-(b===''?1:0)||a.localeCompare(b));
+  sel.innerHTML=S.peta.length?kunci.map(k=>`<optgroup label="${k?`Kel. ${esc(k)} (Kec. ${esc(kecDari(k))})`:'Kelurahan belum dipilih'}">${grup.get(k).map(op).join('')}</optgroup>`).join(''):'<option>— belum ada peta analog —</option>';
+  isiPetaList()}
+// daftar pilihan peta di editor: bila kelurahan dipilih, tampilkan peta kelurahan itu (+ yang belum berkelurahan)
+function isiPetaList(){const kel=$('#fKel')?$('#fKel').value:'';$('#petaList').innerHTML=S.peta.filter(p=>!kel||!p.kel||p.kel===kel).map(p=>`<option value="${esc(p.nama)}">${p.kel?'Kel. '+esc(p.kel):''}</option>`).join('')}
 function updRot(){const r=$('#selRot');if(r&&S.sel){let d=((S.sel.rot*180/Math.PI)%360+360)%360;r.value=d.toFixed(1);$('#selRotV').textContent=d.toFixed(1)+'°'}}
 function renderSide(pesan,kosong){VER++;
   const d=bidangAktif(),info=infoTetangga(d),p=petaAktif();const nL=d.filter(b=>b.status==='landing').length;
   const cari=(S.cari||'').trim();const fil=cari?d.filter(b=>norm(cari)==='RAGU'?b.raguPeta:[b.no,b.nib,b.hak,b.su].some(v=>norm(v).includes(norm(cari)))):d;
   let h='';
   h+=`<h3>Peta analog</h3>`;
-  if(p){h+=`<div class="row"><input id="pNama" value="${esc(p.nama)}"><button id="pRen" title="Simpan nama">✔</button><button id="pDel" class="dan" title="Hapus peta">🗑</button></div>`;
+  if(p){h+=`<div class="row"><input id="pNama" value="${esc(p.nama)}"><button id="pRen" title="Simpan nama">✔</button><button id="pDel" class="dan" title="Hapus peta">🗑</button></div>
+    <select id="pKel" style="margin-top:6px" title="Kelurahan peta analog ini">${opsiKel(p.kel||'')}</select>${p.kel?`<div style="font-size:11px;color:var(--mut);margin-top:2px">Kec. ${esc(kecDari(p.kel))}, Kota Samarinda</div>`:''}`;
     if(d.length>1)h+=`<button id="pSusun" style="width:100%;margin-top:6px" title="Semua bidang menyesuaikan dengan SEMUA nomor tetangganya sekaligus. Kunci 🔒 bidang yang sudah benar agar jadi patokan.">🧩 Susun otomatis seluruh peta</button>`;
     if(S.undoTata)h+=`<button id="pBatal" style="width:100%;margin-top:4px">↶ Batalkan susunan terakhir</button>`;
     if(d.length>1)h+=`<label class="chk"><input type="checkbox" id="oAuto" ${S.opt.autoSusun?'checked':''}> Susun ulang otomatis tiap ada bidang baru</label>`}
@@ -616,6 +633,7 @@ function renderSide(pesan,kosong){VER++;
    <label>Kejelasan gambar</label><input type="range" id="oAl" min="0.1" max="1" step="0.05" value="${S.opt.alpha}">`;
   const side=$('#side');side.innerHTML=h;
   const on=(id,ev,fn)=>{const el=side.querySelector('#'+id);if(el)el.addEventListener(ev,fn)};
+  on('pKel','change',e=>{p.kel=e.target.value;dbPut('peta',p);renderSel();renderSide();toast(p.kel?`Peta ${p.nama} masuk Kel. ${p.kel}`:'Kelurahan peta dikosongkan',2500)});
   on('pRen','click',()=>{const v=$('#pNama').value.trim();if(!v)return;if(S.peta.some(q=>q!==p&&q.nama.toLowerCase()===v.toLowerCase()))return toast('Nama peta analog itu sudah dipakai');p.nama=v;dbPut('peta',p);renderSel();toast('Nama peta disimpan')});
   on('pDel','click',e=>arm(e.target,()=>{bidangAktif().forEach(b=>{dbDel('bidang',b.id);dbDel('img',b.img)});S.bidang=S.bidang.filter(b=>b.petaId!==p.id);S.peta=S.peta.filter(q=>q!==p);dbDel('peta',p.id);S.aktif=S.peta[0]?.id||null;S.sel=null;lsSet('puzzleSU.aktif',S.aktif||'');renderSel();renderSide();fit()},'Hapus peta & semua bidangnya?'));
   on('addFor','click',()=>bukaEditor(null,kosong.no));
@@ -678,7 +696,8 @@ function bukaEditor(b,noAwal,draft){
   const p=b?S.peta.find(x=>x.id===b.petaId):petaAktif();
   // bidang baru: peta analog bawaan = pilihan terakhir saat menyimpan; edit bidang: petanya sendiri
   const terakhir=lsGet('puzzleSU.petaTerakhir'),adaT=terakhir&&S.peta.some(x=>x.nama===terakhir);
-  $('#fPeta').value=b?(p?p.nama:''):adaT?terakhir:draft&&draft.petaNama?draft.petaNama:p?p.nama:'';$('#fNo').value=b?b.no:draft?(draft.no||''):(noAwal||'');
+  $('#fPeta').value=b?(p?p.nama:''):adaT?terakhir:draft&&draft.petaNama?draft.petaNama:p?p.nama:'';
+  {const pp=S.peta.find(q=>q.nama===$('#fPeta').value);$('#fKel').innerHTML=opsiKel(pp?pp.kel:'');isiPetaList()}$('#fNo').value=b?b.no:draft?(draft.no||''):(noAwal||'');
   $('#fLuas').value=b&&b.luas?b.luas:draft&&draft.luas?draft.luas:'';$('#fNib').value=b?.nib||'';$('#fHak').value=b?.hak||'';
   $('#fSu').value=b?.su||(draft&&draft.su?`${draft.su}${draft.tahun?'/'+draft.tahun:''}`:'');$('#fCat').value=b?.catatan||(draft?draft.nama:'');
   document.querySelector(`input[name=fSt][value=${b?.status==='landing'?'landing':'belum'}]`).checked=true;
@@ -791,6 +810,9 @@ window.addEventListener('paste',e=>{if(!E.open)return;
   if((e.clipboardData?.types||[]).includes('text/plain')&&E.img)return;
   const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(it){e.preventDefault();bacaFile(it.getAsFile())}});
 $('#fNo').addEventListener('input',eDraw);$('#fNo').addEventListener('input',updDobel);$('#fSu').addEventListener('input',updDobel);$('#fPeta').addEventListener('input',updDobel);
+// pilih peta yang sudah ada → kelurahannya ikut; pilih kelurahan → daftar peta disaring
+$('#fPeta').addEventListener('input',()=>{const p=S.peta.find(q=>q.nama.toLowerCase()===$('#fPeta').value.trim().toLowerCase());if(p&&p.kel)$('#fKel').value=p.kel});
+$('#fKel').addEventListener('change',isiPetaList);
 $('#fHak').addEventListener('blur',e=>{e.target.value=normHak(e.target.value)});
 // Setelah batas tertutup: kursor langsung ke "Nomor pendaftaran bidang ini" (teks lama terpilih, tinggal ketik). Enter = lanjut tandai tetangga.
 function keNoSendiri(){setTimeout(()=>{const f=$('#fNo');f.focus();f.select();f.style.boxShadow='0 0 0 3px #2563eb66';setTimeout(()=>f.style.boxShadow='',2500)},40);
@@ -815,7 +837,7 @@ $('#eSave').onclick=()=>{
     if(ki!==kf&&E.konfFile!==ki){E.konfFile=ki;$('#fSu').focus();return toast(`No. SU di isian (${$('#fSu').value||'kosong'}) berbeda dengan nama file (${kf}). Betulkan, atau klik Simpan sekali lagi bila memang benar.`,8000)}}
   const dob=cariDobel();
   if(dob.list.length&&(dob.blok||E.konfDobel!==dob.sig))return bukaDobel(dob);
-  const p=petaDariNama(nama);lsSet('puzzleSU.petaTerakhir',p.nama);
+  const p=petaDariNama(nama,$('#fKel').value);lsSet('puzzleSU.petaTerakhir',p.nama);renderSel();
   const lama=E.b,baru=!lama,ganti=lama&&lama.petaId!==p.id;
   const b=lama||{id:uid(),dibuat:Date.now(),kunci:false};
   if(E.imgData){if(b.img)dbDel('img',b.img);b.img=uid();dbPut('img',{id:b.img,data:E.imgData});imgEl.delete(b.img)}
@@ -1070,7 +1092,7 @@ let cekBaru=[];
 const tdS='padding:5px 8px;border-bottom:1px solid #eef0f3;text-align:left;vertical-align:top';
 function bukaDaftar(){$('#suDlg').hidden=false;renderDaftar();setTimeout(()=>$('#suCari').focus(),50)}
 function renderDaftar(){const q=norm($('#suCari').value),np=id=>S.peta.find(p=>p.id===id)?.nama||'?';
-  const baris=[...S.bidang.map(b=>({su:kunciBidang(b)||b.su||'',no:b.no,peta:np(b.petaId),st:stTeks(b)+(b.raguPeta?' • ❓ ragu peta':''),warna:wB(b),luas:b.luas,nib:b.nib||'',hak:b.hak||'',berkas:b.berkas||'',b})),
+  const baris=[...S.bidang.map(b=>({su:kunciBidang(b)||b.su||'',no:b.no,peta:namaPetaKel(S.peta.find(p=>p.id===b.petaId)),st:stTeks(b)+(b.raguPeta?' • ❓ ragu peta':''),warna:wB(b),luas:b.luas,nib:b.nib||'',hak:b.hak||'',berkas:b.berkas||'',b})),
     ...S.antrian.map(a=>({su:a.su?String(a.su).padStart(5,'0')+(a.tahun?'/'+a.tahun:''):'',no:a.no||'',peta:a.petaNama||'',st:'di antrian',warna:COL.kosong,luas:a.luas,nib:'',berkas:a.nama,a}))]
     .sort((x,y)=>x.su.localeCompare(y.su,'id',{numeric:true}));
   const cocok=q?baris.filter(r=>[r.su,r.su.replace(/^0+/,''),r.no,r.nib,r.hak,r.berkas,r.peta].some(v=>norm(v).includes(q))):baris;
@@ -1178,9 +1200,9 @@ function teksDXF(d,denganKosong=true){const o=['0','SECTION','2','ENTITIES'];con
 function eksporDXF(){const d=bidangAktif();if(!d.length)return toast('Peta ini belum punya bidang');download(`${namaAman(petaAktif().nama)}.dxf`,teksDXF(d),'application/dxf');
   toast('DXF diunduh. Koordinat masih lokal (meter) – geser/putar di AutoCAD ke posisi sebenarnya.',5000)}
 function teksCSV(d){const info=infoTetangga(d);const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
-  const rows=[['peta_analog','no_pendaftaran','status','ragu_peta','luas_m2','nib','no_hak','no_su','tetangga','catatan']];
-  d.forEach(b=>rows.push([petaAktif().nama,b.no,stTeks(b),b.raguPeta?'ya':'',b.luas||'',b.nib,b.hak||'',b.su,(b.tetangga||[]).map(t=>t.no).join('; '),b.catatan]));
-  info.kosong.forEach(k=>rows.push([petaAktif().nama,k.no,'belum ada SU','','','','','',k.titik.map(t=>t.pemilik.no).join('; '),'disebut sebagai tetangga']));
+  const rows=[['kelurahan','kecamatan','peta_analog','no_pendaftaran','status','ragu_peta','luas_m2','nib','no_hak','no_su','tetangga','catatan']];
+  const kk=petaAktif().kel||'',kc=kecDari(kk);d.forEach(b=>rows.push([kk,kc,petaAktif().nama,b.no,stTeks(b),b.raguPeta?'ya':'',b.luas||'',b.nib,b.hak||'',b.su,(b.tetangga||[]).map(t=>t.no).join('; '),b.catatan]));
+  info.kosong.forEach(k=>rows.push([kk,kc,petaAktif().nama,k.no,'belum ada SU','','','','','',k.titik.map(t=>t.pemilik.no).join('; '),'disebut sebagai tetangga']));
   return '﻿'+rows.map(r=>r.map(q).join(',')).join('\r\n')}
 function eksporCSV(){const d=bidangAktif();if(!d.length)return toast('Peta ini belum punya bidang');download(`${namaAman(petaAktif().nama)}.csv`,teksCSV(d),'text/csv')}
 /* ---- Paket ZIP: DXF (bidang seukuran luas) + gambar terpotong + world file, dalam satu unduhan ---- */

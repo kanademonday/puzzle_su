@@ -5,7 +5,7 @@ Tujuan: menyusun gambar SU (surat ukur) sebagai potongan puzzle per **peta analo
 lokasi bidang yang sudah / belum landing di Bhumi ATR. Bahasa UI & jawaban: **Bahasa Indonesia**.
 
 ## Model data (IndexedDB `puzzleSU`, store: `peta`, `bidang`, `img`, `antrian`)
-- peta: `{id, nama, dibuat}`
+- peta: `{id, nama, dibuat, kel, bayangan}` (kel = kelurahan Kota Samarinda dari `WIL_SMD`, kecamatan lewat `kecDari()`; pilihan peta di atas dikelompokkan per kelurahan, `isiPetaList()` menyaring daftar peta di editor)
 - bidang: `{id, petaId, no, status:'landing'|'belum', luas, nib, su, catatan, img, poly:[[x,y]..] (px gambar),
   c:[x,y] pusat poly (px), s: meter per px (= sqrt(luas/luas_px)), x,y: posisi pusat di dunia (meter), rot (radian),
   kunci, tetangga:[{no,x,y}] (px gambar), diubah}`
