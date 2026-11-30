@@ -209,7 +209,7 @@ button.cp{padding:0 5px;font-size:12px;line-height:20px;border-radius:5px;margin
       <div class="sep"></div>
       <button id="mBatas" class="on" type="button">✏️ Batas bidang</button>
       <button id="mTet" type="button">🔢 Nomor tetangga</button>
-      <button id="mGeser" type="button">✋ Geser</button>
+      <button id="mGeser" type="button" title="Seret titik batas atau titik nomor tetangga; seret area kosong untuk menggeser gambar">✋ Geser titik</button>
       <button id="mPotong" type="button" title="Seret kotak untuk memotong gambar">✂️ Potong</button>
       <div class="sep"></div>
       <button id="bUndo" type="button">↶ Undo titik</button>
@@ -743,7 +743,7 @@ function bacaFile(f){if(!f||!/^image\//.test(f.type))return toast('Berkas harus 
 function setMode(m){E.mode=m;$('#mBatas').classList.toggle('on',m==='batas');$('#mTet').classList.toggle('on',m==='tet');$('#mGeser').classList.toggle('on',m==='geser');$('#mPotong').classList.toggle('on',m==='potong');
   $('#eHint').innerHTML={batas:'Klik titik-titik sudut batas bidang secara berurutan. Klik titik pertama untuk menutup. Titik yang sudah ada bisa diseret. <b>Klik kanan = batalkan titik terakhir.</b> Roda mouse = zoom, seret dengan klik kanan/tengah = geser.',
     tet:'Klik di posisi setiap <b>nomor pendaftaran tetangga</b> yang tertulis di sekitar bidang, lalu ketik nomornya. Nomor yang sudah diketik otomatis tersimpan saat kamu klik titik berikutnya (titik tanpa nomor dibuang). Klik tanda yang sudah ada untuk mengubah/menghapus; bisa juga diseret. <b>Klik kanan = batalkan titik tetangga terakhir.</b> Kalau tetangganya tidak tertulis, lewati saja.',
-    geser:'Seret gambar untuk menggeser, roda mouse untuk zoom.',
+    geser:'<b>Seret titik batas (biru) atau titik nomor tetangga (oranye)</b> untuk memindahkannya. Seret area kosong = geser gambar, roda mouse = zoom.',
     potong:'Seret kotak di sekitar bidang beserta nomor-nomor tetangganya, lalu lepas: gambar dipotong. ↶ untuk membatalkan potongan.'}[m];eDraw()}
 function eUkur(){const r=ecv.getBoundingClientRect();ecv.width=Math.max(1,r.width*DPR);ecv.height=Math.max(1,r.height*DPR);eDraw()}
 function eFit(){if(!E.img)return;const W=ecv.clientWidth,H=ecv.clientHeight,z=Math.min(W/E.img.width,H/E.img.height)*.95;E.v={z,x:(W-E.img.width*z)/2,y:(H-E.img.height*z)/2};eDraw()}
@@ -799,7 +799,9 @@ $('#popDel').onclick=()=>{if(E.popIdx>=0)E.tet.splice(E.popIdx,1);$('#pop').hidd
 ecv.addEventListener('contextmenu',e=>e.preventDefault());
 ecv.addEventListener('pointerdown',e=>{if(!E.img)return;ecv.setPointerCapture(e.pointerId);if(!$('#pop').hidden){if(e.button===2){$('#pop').hidden=true;E.drag=null;return}okPop()} // klik kanan = batal; klik lain: diketik = OK, kosong = dibuang
 const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,q=e2i(sx,sy);
-  if(e.button!==0||E.mode==='geser'){E.drag={m:'pan',sx,sy,vx:E.v.x,vy:E.v.y,kanan:e.button===2,gerak:false};return}
+  if(e.button!==0){E.drag={m:'pan',sx,sy,vx:E.v.x,vy:E.v.y,kanan:e.button===2,gerak:false};return}
+  if(E.mode==='geser'){const iv=titikDekat(sx,sy);if(iv&&iv.v!=null){E.drag={m:'vtx',i:iv.v};return}if(iv&&iv.t!=null){E.drag={m:'tet',i:iv.t,sx,sy,gerak:true,diam:true};return}
+    E.drag={m:'pan',sx,sy,vx:E.v.x,vy:E.v.y,gerak:false};return}
   if(E.mode==='potong'){E.drag={m:'crop',a:q,b:q};return}
   if(E.mode==='batas'){const i=E.poly.findIndex(p=>{const s=i2e(p);return Math.hypot(s[0]-sx,s[1]-sy)<9});
     if(i===0&&!E.closed&&E.poly.length>=3){E.closed=true;eDraw();setMode('tet');keNoSendiri();return}
@@ -807,10 +809,15 @@ const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,q=e2i
     if(!E.closed){E.poly.push(q);eDraw()}else toast('Batas sudah tertutup. Seret titik untuk mengubah, atau “Hapus batas” untuk ulang.');return}
   if(E.mode==='tet'){const i=E.tet.findIndex(t=>{const s=i2e([t.x,t.y]);return Math.hypot(s[0]-sx,s[1]-sy)<10});
     if(i>=0){E.drag={m:'tet',i,sx,sy,gerak:false};return}bukaPop(sx,sy,-1,q)}});
-ecv.addEventListener('pointermove',e=>{if(!E.drag)return;const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,d=E.drag;
+// titik batas / titik tetangga terdekat dari posisi layar (untuk mode Geser titik)
+function titikDekat(sx,sy){let best=null,bd=11;E.poly.forEach((p,i)=>{const s=i2e(p),d=Math.hypot(s[0]-sx,s[1]-sy);if(d<bd){bd=d;best={v:i}}});
+  E.tet.forEach((t,i)=>{const s=i2e([t.x,t.y]),d=Math.hypot(s[0]-sx,s[1]-sy);if(d<bd){bd=d;best={t:i}}});return best}
+ecv.addEventListener('pointermove',e=>{if(!E.drag&&E.mode==='geser'&&E.img){const r=ecv.getBoundingClientRect();ecv.style.cursor=titikDekat(e.clientX-r.left,e.clientY-r.top)?'move':'grab'}
+  else if(!E.drag)ecv.style.cursor='';
+  if(!E.drag)return;const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,d=E.drag;
   if(d.m==='pan'){if(Math.hypot(sx-d.sx,sy-d.sy)>4)d.gerak=true;E.v.x=d.vx+sx-d.sx;E.v.y=d.vy+sy-d.sy}else if(d.m==='vtx'){E.poly[d.i]=e2i(sx,sy)}else if(d.m==='crop'){d.b=e2i(sx,sy)}
   else if(d.m==='tet'){if(Math.hypot(sx-d.sx,sy-d.sy)>4)d.gerak=true;if(d.gerak){const q=e2i(sx,sy);E.tet[d.i].x=q[0];E.tet[d.i].y=q[1]}}eDraw()});
-ecv.addEventListener('pointerup',e=>{const d=E.drag;E.drag=null;if(d&&d.kanan&&!d.gerak)undoAksi();if(d&&d.m==='crop')potong(d.a,d.b);if(d&&d.m==='tet'&&!d.gerak){const r=ecv.getBoundingClientRect();bukaPop(e.clientX-r.left,e.clientY-r.top,d.i)}});
+ecv.addEventListener('pointerup',e=>{const d=E.drag;E.drag=null;if(d&&d.diam)return;if(d&&d.kanan&&!d.gerak)undoAksi();if(d&&d.m==='crop')potong(d.a,d.b);if(d&&d.m==='tet'&&!d.gerak){const r=ecv.getBoundingClientRect();bukaPop(e.clientX-r.left,e.clientY-r.top,d.i)}});
 ecv.addEventListener('wheel',e=>{e.preventDefault();if(!E.img)return;const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,q=e2i(sx,sy);
   E.v.z=Math.min(40,Math.max(.02,E.v.z*(e.deltaY<0?1.15:1/1.15)));E.v.x=sx-q[0]*E.v.z;E.v.y=sy-q[1]*E.v.z;eDraw()},{passive:false});
 $('#mBatas').onclick=()=>setMode('batas');$('#mTet').onclick=()=>setMode('tet');$('#mGeser').onclick=()=>setMode('geser');$('#mPotong').onclick=()=>setMode('potong');
