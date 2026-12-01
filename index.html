@@ -746,14 +746,15 @@ function bukaEditor(b,noAwal,draft){
   const hs=$('#halSel'),hal=draft&&draft.hal;
   hs.innerHTML=hal?'<span style="font-size:12px;color:var(--mut)">Halaman PDF:</span>'+hal.map((_,i)=>`<button type="button" data-h="${i}" class="${i===draft.gi?'on':''}">${i+1}</button>`).join('')+
     `<span style="position:relative"><button type="button" id="bSambung" title="Bidang terpotong ke halaman lain? Sambungkan halaman lain di sebelah halaman ini">🧩 Sambung halaman</button>
+     <button type="button" id="bHapusSmb" hidden title="Hapus halaman yang terakhir disambung (kembali ke gambar sebelum disambung)">🗑️ Hapus sambungan</button>
      <span id="sambungBox" hidden style="position:absolute;top:110%;left:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0003;padding:8px;width:250px;font-size:13px">
       Tempel halaman <select id="smbHal" style="width:auto;display:inline-block">${hal.map((_,i)=>`<option value="${i}">${i+1}</option>`).join('')}</select>
       di <select id="smbPos" style="width:auto;display:inline-block"><option value="kanan">kanan</option><option value="kiri">kiri</option><option value="bawah">bawah</option><option value="atas">atas</option></select> halaman ini
       <div class="row" style="margin-top:6px"><button type="button" class="pri" id="smbOk">Sambungkan</button><button type="button" id="smbBatal">Batal</button></div>
-      <div style="font-size:11px;color:var(--mut);margin-top:4px">Putar dulu halaman yang mau ditempel bila arahnya beda. Batalkan sambungan: ↶ di mode ✂️ Potong.</div></span></span>`:'';
+      <div style="font-size:11px;color:var(--mut);margin-top:4px">Putar dulu halaman yang mau ditempel bila arahnya beda. Salah sambung? Klik 🗑️ Hapus sambungan.</div></span></span>`:'';
   hs.querySelectorAll('button[data-h]').forEach(bt=>bt.onclick=()=>{pindahHal(+bt.dataset.h);hs.querySelectorAll('button[data-h]').forEach(x=>x.classList.toggle('on',x===bt))});
   if(hal){$('#bSambung').onclick=()=>{const bx=$('#sambungBox');bx.hidden=!bx.hidden;$('#smbHal').value=String(Math.min(hal.length-1,E.hi+1)===E.hi?Math.max(0,E.hi-1):Math.min(hal.length-1,E.hi+1))};
-    $('#smbBatal').onclick=()=>$('#sambungBox').hidden=true;$('#smbOk').onclick=()=>{$('#sambungBox').hidden=true;sambungHal(+$('#smbHal').value,$('#smbPos').value)}}
+    $('#smbBatal').onclick=()=>$('#sambungBox').hidden=true;$('#bHapusSmb').onclick=hapusSambungan;$('#smbOk').onclick=()=>{$('#sambungBox').hidden=true;sambungHal(+$('#smbHal').value,$('#smbPos').value)}}
   renderTet();setTimeout(updDobel,0);requestAnimationFrame(()=>{eUkur();if(draft)muatGambar(draft.img,true);if(!E.imgId&&!draft)$('#fPeta').value?$('#fNo').focus():$('#fPeta').focus()})}
 // Pindah halaman PDF: batas, titik tetangga, dan potongan tiap halaman disimpan dulu, dipulihkan saat kembali
 // geometri editor (batas, titik tetangga, jalan) – disalin / diubah bersama saat potong, putar, sambung, pindah halaman
@@ -792,7 +793,7 @@ function smbInfo(){const s=E.smb;if(!s||!$('#smbSc'))return;$('#smbSc').textCont
 function eUkur(){const r=ecv.getBoundingClientRect();ecv.width=Math.max(1,r.width*DPR);ecv.height=Math.max(1,r.height*DPR);eDraw()}
 function eFit(){if(!E.img)return;const W=ecv.clientWidth,H=ecv.clientHeight,z=Math.min(W/E.img.width,H/E.img.height)*.95;E.v={z,x:(W-E.img.width*z)/2,y:(H-E.img.height*z)/2};eDraw()}
 const e2i=(x,y)=>[(x-E.v.x)/E.v.z,(y-E.v.y)/E.v.z],i2e=q=>[q[0]*E.v.z+E.v.x,q[1]*E.v.z+E.v.y];
-function eDraw(){const c=ectx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,ecv.width,ecv.height);if(!E.img)return;
+function eDraw(){const c=ectx,hb=$('#bHapusSmb');if(hb)hb.hidden=!(E.smb||E.stack.some(x=>x.smb));c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,ecv.width,ecv.height);if(!E.img)return;
   c.setTransform(DPR*E.v.z,0,0,DPR*E.v.z,DPR*E.v.x,DPR*E.v.y);
   if(E.smb){const s=E.smb,L=s.L;c.drawImage(s.A,L.ax,L.ay);c.globalAlpha=s.tembus?.55:.95;c.drawImage(s.B,...L.src,L.bx,L.by,L.bw,L.bh);c.globalAlpha=1;
     c.strokeStyle='#e11d48';c.lineWidth=2/E.v.z;c.setLineDash([10/E.v.z,6/E.v.z]);c.strokeRect(L.bx,L.by,L.bw,L.bh);c.setLineDash([])}else c.drawImage(E.img,0,0);
@@ -846,8 +847,12 @@ function eFitSmb(){const L=E.smb.L,W=ecv.clientWidth,H=ecv.clientHeight,z=Math.m
 function selesaiSambung(){const s=E.smb;if(!s)return;const L=s.L,c=document.createElement('canvas');c.width=Math.round(L.W);c.height=Math.round(L.H);const x=c.getContext('2d');
   x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(s.A,L.ax,L.ay);x.drawImage(s.B,...L.src,L.bx,L.by,L.bw,L.bh);
   x.strokeStyle='#e11d4866';x.setLineDash([12,8]);x.lineWidth=2;x.strokeRect(L.bx,L.by,L.bw,L.bh);
-  E.stack.push(s.awal);const data=c.toDataURL('image/jpeg',.88);E.imgData=data;const d=E.draft;if(d&&d.hal){d.hal[E.hi]=data;if(d.gi===E.hi)d.img=data;if(S.antrian.includes(d))dbPut('antrian',d)}
-  E.smb=null;muatGambar(data,false);renderTet();toast('Sambungan disimpan. Batalkan dengan ↶ di mode ✂️ Potong.',3000)}
+  E.stack.push({...s.awal,smb:s.k+1});const data=c.toDataURL('image/jpeg',.88);E.imgData=data;const d=E.draft;if(d&&d.hal){d.hal[E.hi]=data;if(d.gi===E.hi)d.img=data;if(S.antrian.includes(d))dbPut('antrian',d)}
+  E.smb=null;muatGambar(data,false);renderTet();toast('Sambungan disimpan. Salah sambung? Klik 🗑️ Hapus sambungan.',3000)}
+// hapus halaman yang terakhir disambung: kembali ke gambar & geometri sebelum sambungan itu (potongan sesudahnya ikut batal)
+function hapusSambungan(){if(E.smb)return batalSambung();let i=-1;E.stack.forEach((x,j)=>{if(x.smb)i=j});if(i<0)return toast('Halaman ini tidak punya sambungan');
+  const st=E.stack[i];E.stack=E.stack.slice(0,i);pakaiGeom(st);E.imgData=st.data;const d=E.draft;if(d&&d.hal&&st.data){d.hal[E.hi]=st.data;if(d.gi===E.hi)d.img=st.data;if(S.antrian.includes(d))dbPut('antrian',d)}
+  muatGambar(st.src,false);renderTet();toast(`Sambungan halaman ${st.smb} dihapus`,2500)}
 function batalSambung(){const s=E.smb;if(!s)return;pakaiGeom(s.awal);E.smb=null;setMode(E.closed?'tet':'batas');eFit();renderTet();toast('Sambungan dibatalkan',2000)}
 window.addEventListener('keydown',e=>{if(!E.open||!E.smb||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;const st=e.shiftKey?10:1;
   if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();E.smb.sc=Math.max(.5,Math.min(2,+(E.smb.sc+(e.key==='-'?-1:1)*(e.shiftKey?.025:.005)).toFixed(4)));smbAtur();smbInfo();eDraw();return}
