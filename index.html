@@ -736,8 +736,16 @@ function bukaEditor(b,noAwal,draft){
   if(E.imgId){dbGet('img',E.imgId).then(r=>{if(r)muatGambar(r.data,false)})}
   $('#edrop').hidden=!!(E.imgId||draft);
   const hs=$('#halSel'),hal=draft&&draft.hal;
-  hs.innerHTML=hal?'<span style="font-size:12px;color:var(--mut)">Halaman PDF:</span>'+hal.map((_,i)=>`<button type="button" data-h="${i}" class="${i===draft.gi?'on':''}">${i+1}</button>`).join(''):'';
-  hs.querySelectorAll('button').forEach(bt=>bt.onclick=()=>{pindahHal(+bt.dataset.h);hs.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===bt))});
+  hs.innerHTML=hal?'<span style="font-size:12px;color:var(--mut)">Halaman PDF:</span>'+hal.map((_,i)=>`<button type="button" data-h="${i}" class="${i===draft.gi?'on':''}">${i+1}</button>`).join('')+
+    `<span style="position:relative"><button type="button" id="bSambung" title="Bidang terpotong ke halaman lain? Sambungkan halaman lain di sebelah halaman ini">🧩 Sambung halaman</button>
+     <span id="sambungBox" hidden style="position:absolute;top:110%;left:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0003;padding:8px;width:250px;font-size:13px">
+      Tempel halaman <select id="smbHal" style="width:auto;display:inline-block">${hal.map((_,i)=>`<option value="${i}">${i+1}</option>`).join('')}</select>
+      di <select id="smbPos" style="width:auto;display:inline-block"><option value="kanan">kanan</option><option value="kiri">kiri</option><option value="bawah">bawah</option><option value="atas">atas</option></select> halaman ini
+      <div class="row" style="margin-top:6px"><button type="button" class="pri" id="smbOk">Sambungkan</button><button type="button" id="smbBatal">Batal</button></div>
+      <div style="font-size:11px;color:var(--mut);margin-top:4px">Putar dulu halaman yang mau ditempel bila arahnya beda. Batalkan sambungan: ↶ di mode ✂️ Potong.</div></span></span>`:'';
+  hs.querySelectorAll('button[data-h]').forEach(bt=>bt.onclick=()=>{pindahHal(+bt.dataset.h);hs.querySelectorAll('button[data-h]').forEach(x=>x.classList.toggle('on',x===bt))});
+  if(hal){$('#bSambung').onclick=()=>{const bx=$('#sambungBox');bx.hidden=!bx.hidden;$('#smbHal').value=String(Math.min(hal.length-1,E.hi+1)===E.hi?Math.max(0,E.hi-1):Math.min(hal.length-1,E.hi+1))};
+    $('#smbBatal').onclick=()=>$('#sambungBox').hidden=true;$('#smbOk').onclick=()=>{$('#sambungBox').hidden=true;sambungHal(+$('#smbHal').value,$('#smbPos').value)}}
   renderTet();setTimeout(updDobel,0);requestAnimationFrame(()=>{eUkur();if(draft)muatGambar(draft.img,true);if(!E.imgId&&!draft)$('#fPeta').value?$('#fNo').focus():$('#fPeta').focus()})}
 // Pindah halaman PDF: batas, titik tetangga, dan potongan tiap halaman disimpan dulu, dipulihkan saat kembali
 function simpanHal(){E.halState[E.hi]={src:E.img?E.img.src:null,data:E.imgData,poly:E.poly,tet:E.tet,closed:E.closed,stack:E.stack}}
@@ -777,6 +785,18 @@ function undoAksi(){const m=E.mode;
   if(m==='batas'){if(E.closed)E.closed=false;else if(E.poly.length)E.poly.pop();else return toast('Tidak ada titik batas untuk dibatalkan',1500);eDraw()}}
 window.addEventListener('keydown',e=>{if(E.open&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();undoAksi()}});
 // Putar halaman (scan terbalik/miring): gambar diputar, batas & titik tetangga ikut diputar, halaman PDF di antrian ikut tersimpan
+// Sambung halaman: halaman lain ditempel di sebelah halaman ini (skala asli, tidak diperbesar/diperkecil) – hanya bila diminta
+function sambungHal(k,pos){const hal=E.draft&&E.draft.hal;if(!E.img||!hal||!hal[k])return;if(k===E.hi)return toast('Pilih halaman lain untuk disambung');
+  const st=E.halState[k];const src=st&&st.data?st.data:hal[k];const B=new Image();
+  B.onload=()=>{const A=E.img,hor=pos==='kanan'||pos==='kiri',W=hor?A.width+B.width:Math.max(A.width,B.width),H=hor?Math.max(A.height,B.height):A.height+B.height;
+    const ax=pos==='kiri'?B.width:0,ay=pos==='atas'?B.height:0,bx=pos==='kanan'?A.width:0,by=pos==='bawah'?A.height:0;
+    const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(A,ax,ay);x.drawImage(B,bx,by);
+    x.strokeStyle='#e11d4866';x.setLineDash([12,8]);x.lineWidth=2;x.beginPath();if(hor){const gx=pos==='kanan'?A.width:B.width;x.moveTo(gx,0);x.lineTo(gx,H)}else{const gy=pos==='bawah'?A.height:B.height;x.moveTo(0,gy);x.lineTo(W,gy)}x.stroke();
+    E.stack.push({src:A.src,poly:E.poly.map(q=>[...q]),tet:E.tet.map(t=>({...t})),data:E.imgData});
+    E.poly=E.poly.map(q=>[q[0]+ax,q[1]+ay]);E.tet=E.tet.map(t=>({...t,x:t.x+ax,y:t.y+ay}));
+    const data=c.toDataURL('image/jpeg',.88);E.imgData=data;const d=E.draft;d.hal[E.hi]=data;if(d.gi===E.hi)d.img=data;if(S.antrian.includes(d))dbPut('antrian',d);
+    muatGambar(data,false);renderTet();toast(`Halaman ${k+1} ditempel di ${pos} halaman ${E.hi+1}. Garis merah putus-putus = sambungan.`,4000)};
+  B.src=src}
 function putarGambar(arah){if(!E.img)return toast('Belum ada gambar');const W=E.img.width,H=E.img.height,c=document.createElement('canvas'),x=c.getContext('2d');
   if(arah===2){c.width=W;c.height=H;x.translate(W,H);x.rotate(Math.PI)}else{c.width=H;c.height=W;if(arah===1){x.translate(H,0);x.rotate(Math.PI/2)}else{x.translate(0,W);x.rotate(-Math.PI/2)}}
   x.drawImage(E.img,0,0);
@@ -835,7 +855,7 @@ ecv.addEventListener('pointerup',e=>{const d=E.drag;E.drag=null;if(d&&d.diam)ret
 ecv.addEventListener('wheel',e=>{e.preventDefault();if(!E.img)return;const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,q=e2i(sx,sy);
   E.v.z=Math.min(40,Math.max(.02,E.v.z*(e.deltaY<0?1.15:1/1.15)));E.v.x=sx-q[0]*E.v.z;E.v.y=sy-q[1]*E.v.z;eDraw()},{passive:false});
 $('#mBatas').onclick=()=>setMode('batas');$('#mTet').onclick=()=>setMode('tet');$('#mGeser').onclick=()=>setMode('geser');$('#mPotong').onclick=()=>setMode('potong');
-$('#bUndo').onclick=()=>{if(E.mode==='potong'){const st=E.stack.pop();if(!st)return toast('Tidak ada potongan untuk dibatalkan');E.poly=st.poly;E.tet=st.tet;E.imgData=st.data;muatGambar(st.src,false);renderTet();return}
+$('#bUndo').onclick=()=>{if(E.mode==='potong'){const st=E.stack.pop();if(!st)return toast('Tidak ada potongan untuk dibatalkan');E.poly=st.poly;E.tet=st.tet;E.imgData=st.data;if(E.draft&&E.draft.hal&&st.data){E.draft.hal[E.hi]=st.data;if(E.draft.gi===E.hi)E.draft.img=st.data}muatGambar(st.src,false);renderTet();return}
   if(E.closed)E.closed=false;else E.poly.pop();eDraw()};
 $('#bClear').onclick=()=>{E.poly=[];E.closed=false;setMode('batas')};
 $('#bFull').onclick=()=>{if(!E.img)return;const w=E.img.width,h=E.img.height;E.poly=[[0,0],[w,0],[w,h],[0,h]];E.closed=true;setMode('tet');keNoSendiri()};
