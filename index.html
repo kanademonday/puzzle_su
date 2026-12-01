@@ -401,19 +401,26 @@ function mtv(A,pa,B,pb){let best=Infinity,ax=null; // vektor untuk mengeluarkan 
    dipilih yang garis batasnya paling banyak menempel (batas berimpit) – putaran tidak diubah. */
 const angkaNo=b=>{const m=String(b.no||'').match(/\d+/);return m?+m[0]:NaN};
 function jarakSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;let t=L?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)}
+const BEDA_NO=5; // selisih nomor pendaftaran maksimal agar dianggap "berdekatan"
 function letakDekatNomor(b,lain){const nb=angkaNo(b);if(isNaN(nb))return null;
-  const ref=lain.filter(o=>!isNaN(angkaNo(o))).sort((x,y)=>Math.abs(angkaNo(x)-nb)-Math.abs(angkaNo(y)-nb)).slice(0,4);if(!ref.length)return null;
+  const ref=lain.filter(o=>!isNaN(angkaNo(o))&&Math.abs(angkaNo(o)-nb)<=BEDA_NO).sort((x,y)=>Math.abs(angkaNo(x)-nb)-Math.abs(angkaNo(y)-nb)).slice(0,4);if(!ref.length)return null;
   const GX=geomLokal(b),HX=hull(GX),RX=Math.max(...GX.map(v=>Math.hypot(v[0],v[1]))),tol=.3;
   const ob=lain.map(o=>{const g=geomLokal(o);return{g,h:hull(g),p:[o.x,o.y],R:Math.max(...g.map(v=>Math.hypot(v[0],v[1])))}});
   const pk=S.peta.find(p=>p.id===b.petaId);if(pk&&pk.bayangan){const gs=ukuranBayangan(lain)/2,sq=[[-gs,-gs],[gs,-gs],[gs,gs],[-gs,gs]];Object.values(pk.bayangan).forEach(g=>ob.push({g:sq,h:sq,p:[g.x,g.y],R:gs*1.42,ghost:true}))}
+  // jalan dari bidang lain = penghalang (bidang tidak boleh menimpa jalan)
+  const JLN=lain.flatMap(o=>{const co=Math.cos(o.rot),si=Math.sin(o.rot);return(o.jalan||[]).map(j=>j.pts.map(q=>{const dx=(q[0]-o.c[0])*o.s,dy=(q[1]-o.c[1])*o.s;return[o.x+dx*co-dy*si,o.y+dx*si+dy*co]}))});
+  const kenaJalan=pos=>{const W=GX.map(v=>[v[0]+pos[0],v[1]+pos[1]]),smp=[];W.forEach((v,i)=>{const w=W[(i+1)%W.length];for(let t=1;t<8;t++)smp.push([v[0]+(w[0]-v[0])*t/8,v[1]+(w[1]-v[1])*t/8])});
+    const c=[pos[0],pos[1]];return JLN.some(J=>{const tepi=q=>J.some((u,k)=>jarakSeg(q,u,J[(k+1)%J.length])<.5);
+      return diDalam(c,J)||smp.some(q=>diDalam(q,J)&&!tepi(q))||J.some(q=>diDalam(q,W)&&!W.some((u,k)=>jarakSeg(q,u,W[(k+1)%W.length])<.5))})};
   let best=null;
   ref.forEach((R,rk)=>{const oR=ob[lain.indexOf(R)];for(const c of oR.g)for(const a of GX){const pos=[oR.p[0]+c[0]-a[0],oR.p[1]+c[1]-a[1]];
       let tabrak=false,kontak=0;const dekat=ob.filter(o=>Math.hypot(o.p[0]-pos[0],o.p[1]-pos[1])<o.R+RX+tol);
-      for(const o of dekat){const v=mtv(o.h,o.p,HX,pos);if(v&&Math.hypot(v[0],v[1])>.1){tabrak=true;break}}if(tabrak)continue;
+      for(const o of dekat){const v=mtv(o.h,o.p,HX,pos);if(v&&Math.hypot(v[0],v[1])>.1){tabrak=true;break}}if(tabrak||kenaJalan(pos))continue;
       for(let i=0;i<GX.length;i++){const p1=GX[i],p2=GX[(i+1)%GX.length],L=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]);let k=0;
         for(let t=0;t<=6;t++){const q=[pos[0]+p1[0]+(p2[0]-p1[0])*t/6,pos[1]+p1[1]+(p2[1]-p1[1])*t/6];
           if(dekat.some(o=>!o.ghost&&o.g.some((u,j)=>jarakSeg(q,[o.p[0]+u[0],o.p[1]+u[1]],[o.p[0]+o.g[(j+1)%o.g.length][0],o.p[1]+o.g[(j+1)%o.g.length][1]])<tol)))k++}
         kontak+=L*k/7}
+      if(kontak<1)continue; // hanya bersentuhan di satu sudut = tidak masuk akal
       const skor=kontak*(1-.15*rk);if(!best||skor>best.skor)best={skor,pos,R}}});
   if(!best)return null;b.x=best.pos[0];b.y=best.pos[1];return `tanpa tetangga – ditempelkan ke bidang nomor terdekat (${best.R.no})`}
 function susunTata(daftar,bebas){
@@ -461,21 +468,25 @@ function susunTata(daftar,bebas){
   let n=0;daftar.forEach((b,i)=>{if(free[i]&&Math.hypot(b.x-P[i][0],b.y-P[i][1])>1e-3){b.x=P[i][0];b.y=P[i][1];simpanBidang(b);n++}});
   if(petaObj){petaObj.bayangan={};nodes.forEach((nd,i)=>{if(nd.ghost)petaObj.bayangan[nd.n]={x:+P[i][0].toFixed(3),y:+P[i][1].toFixed(3)}});dbPut('peta',petaObj)}
   // prioritas terakhir: bidang tanpa tetangga, berurutan mulai yang nomornya paling dekat dengan bidang yang sudah tersusun (bisa berantai 150→151→152)
-  const sisa=daftar.filter((b,i)=>iso[i]),dekat=new Set();
+  const sisa=daftar.filter((b,i)=>iso[i]),dekat=new Set(),parkir=[];
   if(sisa.length){const taruh=daftar.filter((b,i)=>!iso[i]),beda=(x,ys)=>Math.min(...ys.map(y=>Math.abs(angkaNo(x)-angkaNo(y))).filter(v=>!isNaN(v)),Infinity);
     if(!taruh.length){sisa.sort((x,y)=>(angkaNo(x)||0)-(angkaNo(y)||0));taruh.push(sisa.shift())}
     while(sisa.length){let bi=0,bv=Infinity;sisa.forEach((x,i)=>{const v=beda(x,taruh);if(v<bv){bv=v;bi=i}});const X=sisa.splice(bi,1)[0];
-      if(letakDekatNomor(X,taruh)){simpanBidang(X);n++;dekat.add(X)}taruh.push(X)}}
-  return{n,k:K.length,dekat,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
+      if(letakDekatNomor(X,taruh)){simpanBidang(X);n++;dekat.add(X);taruh.push(X)}else parkir.push(X)}
+    // tidak ada nomor yang berdekatan / tidak ada tempat yang masuk akal: diparkir berjajar di kanan peta (jelas terpisah, tunggu tetangganya)
+    if(parkir.length&&taruh.length){let mx=-Infinity,my=Infinity;taruh.forEach(o=>geomLokal(o).forEach(v=>{mx=Math.max(mx,o.x+v[0]);my=Math.min(my,o.y+v[1])}));let y=my;
+      parkir.forEach(X=>{const g=geomLokal(X),x0=Math.min(...g.map(v=>v[0])),y0=Math.min(...g.map(v=>v[1])),y1=Math.max(...g.map(v=>v[1]));
+        X.x=mx+15-x0;X.y=y-y0;y+=y1-y0+5;simpanBidang(X);n++})}}
+  return{n,k:K.length,dekat,parkir,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
 function simpanUndoTata(){S.undoTata=bidangAktif().map(b=>[b,b.x,b.y,b.rot])}
 function batalTata(){if(!S.undoTata)return;S.undoTata.forEach(([b,x,y,r])=>{b.x=x;b.y=y;b.rot=r;simpanBidang(b)});S.undoTata=null;renderSide();draw();toast('Susunan dikembalikan seperti sebelumnya',2500)}
 /* Kembalikan satu bidang ke posisi perkiraan (bidang lain jadi patokan) */
 function kembalikanPerkiraan(b){simpanUndoTata();const d=bidangAktif();b.rot=0;const r=susunTata(d,new Set([b]));
-  let m;if(r.dekat.has(b))m='tanpa tetangga – ditempelkan ke bidang nomor terdekat';else if(!r.terhubung.has(b)){m=letakkanOtomatis(b,d.filter(x=>x!==b));simpanBidang(b)}else m='mengikuti semua tetangganya';
+  let m;if(r.parkir.includes(b))m='tanpa tetangga & tidak ada nomor berdekatan – diparkir di kanan peta';else if(r.dekat.has(b))m='tanpa tetangga – ditempelkan ke bidang nomor terdekat';else if(!r.terhubung.has(b)){m=letakkanOtomatis(b,d.filter(x=>x!==b));simpanBidang(b)}else m='mengikuti semua tetangganya';
   renderSide();draw();toast(`Bidang ${b.no} dikembalikan ke perkiraan – ${m}`,3500)}
 /* Susun otomatis seluruh peta: semua bidang tidak terkunci ikut menyesuaikan */
 function susunSemua(diam){const d=bidangAktif();if(d.length<2)return;if(!diam)simpanUndoTata();const r=susunTata(d,new Set(d));draw();renderSide();
-  if(!diam){fit();toast(`${r.n} bidang disusun dari ${r.k} hubungan tetangga${d.some(b=>b.kunci)?' (bidang terkunci 🔒 jadi patokan)':''}. Tidak cocok? klik ↶ Batalkan susunan.`,5000)}return r}
+  if(!diam){fit();toast(`${r.n} bidang disusun dari ${r.k} hubungan tetangga${d.some(b=>b.kunci)?' (bidang terkunci 🔒 jadi patokan)':''}${r.parkir.length?`. ${r.parkir.length} bidang tanpa tetangga & tanpa nomor berdekatan diparkir di kanan peta (${r.parkir.map(b=>b.no).join(', ')})`:''}. Tidak cocok? klik ↶ Batalkan susunan.`,5000)}return r}
 
 /* Kandidat landing: bidang belum landing yang menempel (di puzzle) atau bertetangga (menurut SU) dengan bidang sudah landing */
 const TOL_DEMPET=1.5; // meter
