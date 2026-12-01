@@ -343,15 +343,17 @@ function petaDariNama(nama,kel){nama=nama.trim();let p=S.peta.find(q=>q.nama.toL
 const kelBidang=b=>(S.peta.find(p=>p.id===b.petaId)||{}).kel||'';
 const labelTet=t=>(t.no||'')+(t.hak?(t.no?' · ':'')+'H'+t.hak:'');
 // bidang tujuan sebuah tanda tetangga: di peta yang sama lewat nomor persil, atau lewat No. Hak di kelurahan yang sama
+// nomor sama tetapi No. Hak beda = bidang lain (mis. nomor dari seri / peta lain) → tidak dicocokkan lewat nomor
+const hakBeda=(t,x)=>!!(t.hak&&x.hak&&t.hak!==x.hak);
 function tujuanTet(A,t){const pk=A.petaId,n=norm(t.no);
-  if(n){const x=S.bidang.find(x=>x!==A&&x.petaId===pk&&norm(x.no)===n);if(x)return x}
+  if(n){const x=S.bidang.find(x=>x!==A&&x.petaId===pk&&norm(x.no)===n&&!hakBeda(t,x));if(x)return x}
   if(t.hak){const kel=kelBidang(A),xs=S.bidang.filter(x=>x!==A&&x.hak===t.hak&&(x.petaId===pk||(kel&&kelBidang(x)===kel)));return xs.find(x=>x.petaId===pk)||xs[0]||null}
   return null}
 function infoTetangga(daftar){ // daftar bidang dalam satu peta
   const ada=new Map();daftar.forEach(b=>ada.set(norm(b.no),b));
   const kosong=new Map(),garis=[];
   for(const b of daftar)for(const t of b.tetangga||[]){const n=norm(t.no);if(!n){if(t.hak){const tg=daftar.find(x=>x!==b&&x.hak===t.hak);if(tg)garis.push({dari:b,ke:tg,w:keDunia(b,[t.x,t.y])})}continue}const w=keDunia(b,[t.x,t.y]);
-    const tg=ada.get(n)||(t.hak?daftar.find(x=>x!==b&&x.hak===t.hak):null);if(tg){if(tg!==b)garis.push({dari:b,ke:tg,w})}
+    let tg0=ada.get(n);if(tg0&&hakBeda(t,tg0))tg0=null;const tg=tg0||(t.hak?daftar.find(x=>x!==b&&x.hak===t.hak):null);if(!tg&&ada.has(n))continue;if(tg){if(tg!==b)garis.push({dari:b,ke:tg,w})}
     else{if(!kosong.has(n))kosong.set(n,{no:t.no.trim(),titik:[]});kosong.get(n).titik.push({w,pemilik:b})}}
   return{ada,kosong,garis}}
 
@@ -433,7 +435,7 @@ function susunTata(daftar,bebas){
   const sup=(g,u)=>g.reduce((m,v)=>Math.max(m,v[0]*u[0]+v[1]*u[1]),-Infinity);
   const K=[],tanda=nodes.map(()=>[]);
   const idxHak=new Map(daftar.filter(b=>b.hak).map((b,i)=>[b.hak,daftar.indexOf(b)]));
-  daftar.forEach((A,i)=>(A.tetangga||[]).forEach(t=>{let j=norm(t.no)?idx.get(norm(t.no)):undefined;if((j===undefined||nodes[j].ghost)&&t.hak&&idxHak.has(t.hak))j=idxHak.get(t.hak);if(j===undefined||j===i)return;
+  daftar.forEach((A,i)=>(A.tetangga||[]).forEach(t=>{let j=norm(t.no)?idx.get(norm(t.no)):undefined;const jBeda=j!==undefined&&j<nReal&&hakBeda(t,daftar[j]);if(jBeda)j=undefined;if((j===undefined||nodes[j].ghost)&&t.hak&&idxHak.has(t.hak))j=idxHak.get(t.hak);if(j===undefined||j===i||(jBeda&&j>=nReal))return;
     const co=Math.cos(A.rot),si=Math.sin(A.rot),mx=(t.x-A.c[0])*A.s,my=(t.y-A.c[1])*A.s,m=[mx*co-my*si,mx*si+my*co],L=Math.hypot(m[0],m[1]);if(L<1e-6)return;
     const u=[m[0]/L,m[1]/L],jar=sup(G[i],u)+sup(G[j],[-u[0],-u[1]]);K.push({i,j,d:[u[0]*jar,u[1]*jar]});tanda[j].push([A.x+u[0]*jar,A.y+u[1]*jar])}));
   const lama=(petaObj&&petaObj.bayangan)||{};
@@ -530,7 +532,7 @@ function kembalikanPerkiraan(b){simpanUndoTata();const d=bidangAktif();b.rot=0;c
   let m;if(r.parkir.includes(b))m='tanpa tetangga & tidak ada nomor berdekatan – diparkir di kanan peta';else if(r.dekat.has(b))m='tanpa tetangga – ditempelkan ke bidang nomor terdekat';else if(!r.terhubung.has(b)){m=letakkanOtomatis(b,d.filter(x=>x!==b));simpanBidang(b)}else m='mengikuti semua tetangganya';
   renderSide();draw();toast(`Bidang ${b.no} dikembalikan ke perkiraan – ${m}`,3500)}
 /* Susun otomatis seluruh peta: semua bidang tidak terkunci ikut menyesuaikan */
-function susunSemua(diam){const d=bidangAktif();if(d.length<2)return;if(!diam)simpanUndoTata();const r=susunTata(d,new Set(d));draw();renderSide();
+function susunSemua(diam){const d=bidangAktif();if(d.length<2)return;if(!diam)simpanUndoTata();const r=susunTata(d,new Set(d));S.tataBuang=new Set(r.buang);draw();renderSide();
   if(!diam){fit();toast(`${r.n} bidang disusun dari ${r.k} hubungan tetangga${d.some(b=>b.kunci)?' (bidang terkunci 🔒 jadi patokan)':''}${r.buang.length?`. ${r.buang.length} tanda tetangga tidak dipakai karena bertentangan dengan tanda lain (${r.buang.slice(0,6).join(', ')}${r.buang.length>6?', …':''})`:''}${r.parkir.length?`. ${r.parkir.length} bidang tanpa tetangga & tanpa nomor berdekatan diparkir di kanan peta (${r.parkir.map(b=>b.no).join(', ')})`:''}. Tidak cocok? klik ↶ Batalkan susunan.`,5000)}return r}
 
 /* Kandidat landing: bidang belum landing yang menempel (di puzzle) atau bertetangga (menurut SU) dengan bidang sudah landing */
@@ -735,6 +737,11 @@ function renderSide(pesan,kosong){VER++;
       const gaya=o?(o.status==='landing'?`border-color:${COL.landing};background:#e7f6ed`:`border-color:${COL.belum};background:#fdf0e3`):`border:1px dashed ${COL.kosong};background:#f4f5f7`;
       return `<button class="chip" data-tn="${esc(norm(t.no))}" data-ti="${ti}" style="${gaya}" title="${o?(o.status==='landing'?'sudah didigitasi, sudah landing':'sudah didigitasi, belum landing'):'belum ada SU-nya'}${lain?' – di peta '+esc(S.peta.find(p=>p.id===o.petaId)?.nama||''):''}">${lain?'🔗 ':''}${esc(labelTet(t))}${lain?' → '+esc(o.no)+' ('+esc(S.peta.find(p=>p.id===o.petaId)?.nama||'')+')':''}</button>`}).join('')}</div>
       <div style="font-size:11px;color:var(--mut);margin-top:3px">hijau = sudah landing • oranye = belum landing • putus-putus = belum ada SU • H = No. Hak • 🔗 = bidang di peta analog lain (kelurahan sama)</div>`:'<div class="empty" style="padding:0">Tidak ada nomor tetangga tercatat.</div>'}
+    ${(()=>{const oleh=d.filter(o=>o!==b&&(o.tetangga||[]).some(t=>tujuanTet(o,t)===b)),tb=S.tataBuang||new Set(),x=n=>tb.has(n);
+      const sendiri=(b.tetangga||[]).map(t=>tujuanTet(b,t)).filter(o=>o&&x(b.no+'→'+o.no)).map(o=>o.no);
+      return `<label>Disebut sebagai tetangga oleh</label>`+(oleh.length?`<div style="display:flex;flex-wrap:wrap;gap:4px">${oleh.map(o=>`<button class="chip" data-fokus="${o.id}" title="klik untuk melihat bidang ini${x(o.no+'→'+b.no)?' – tanda ini TIDAK dipakai saat susun otomatis terakhir (bertentangan)':''}" style="${x(o.no+'→'+b.no)?'text-decoration:line-through;color:#b91c1c':''}">${esc(o.no)}</button>`).join('')}</div>`:'<div class="empty" style="padding:0">Tidak ada SU lain yang menyebut bidang ini – letaknya hanya dari tanda di SU-nya sendiri.</div>')+
+        (oleh.some(o=>x(o.no+'→'+b.no))?`<div style="font-size:11px;color:#b91c1c;margin-top:3px">Nomor dicoret merah: tanda dari SU itu tidak dipakai saat susun otomatis terakhir (bertentangan dengan tanda lain).</div>`:'')+
+        (sendiri.length?`<div style="font-size:11px;color:#b91c1c;margin-top:3px">Tanda ${sendiri.map(esc).join(', ')} dari SU ini tidak dipakai saat susun otomatis terakhir (bertentangan dengan tanda lain) – cek nomornya di SU.</div>`:'')})()}
     <div class="radio" style="margin-top:8px"><label class="stb"><input type="radio" name="sSt" value="belum" ${b.status!=='landing'?'checked':''}><span>Belum landing</span></label><label class="stl"><input type="radio" name="sSt" value="landing" ${b.status==='landing'?'checked':''}><span>Sudah landing</span></label></div>
     <label class="chk" style="margin-top:6px;color:#b45309;font-weight:600"><input type="checkbox" id="sRagu" ${b.raguPeta?'checked':''}> ❓ Ragu peta analognya sama</label>
     ${b.status!=='landing'?`<label class="chk" style="color:${COL.off};font-weight:600"><input type="checkbox" id="sOff" ${b.offline?'checked':''}> Sudah dilandingkan offline (sudah kuproses)</label>
@@ -782,6 +789,7 @@ function renderSide(pesan,kosong){VER++;
   on('scl','change',()=>simpanBidang(S.sel));
   on('sEdit','click',()=>bukaEditor(S.sel));
   on('sReset','click',()=>kembalikanPerkiraan(S.sel));
+  side.querySelectorAll('[data-fokus]').forEach(el=>el.addEventListener('click',()=>{const o=S.bidang.find(x=>x.id===el.dataset.fokus);if(o)fokus(o)}));
   side.querySelectorAll('[data-tn]').forEach(el=>el.addEventListener('click',()=>{const b=S.sel,t=(b.tetangga||[])[+el.dataset.ti],o=t&&tujuanTet(b,t);
     if(o){if(o.petaId!==S.aktif){S.aktif=o.petaId;lsSet('puzzleSU.aktif',S.aktif);renderSel();fit()}return fokus(o)}if(!t)return;const w=keDunia(b,[t.x,t.y]);
     S.view.x=cv.clientWidth/2-w[0]*S.view.z;S.view.y=cv.clientHeight/2-w[1]*S.view.z;draw();toast(`${labelTet(t)} belum ada SU-nya`,2000)}));

@@ -11,7 +11,7 @@ lokasi bidang yang sudah / belum landing di Bhumi ATR. Bahasa UI & jawaban: **Ba
   kunci, tetangga:[{no,x,y}] (px gambar), diubah}`
 - img: `{id, data: dataURL JPEG}`
 - antrian (SU yang menunggu digitasi): `{id, nama, petaNama, su, tahun, luas, no, sekitar:[], img, thumb, status, pesan, dibuat}`
-- Nomor dibandingkan dengan `norm()` (huruf besar, tanpa spasi).
+- Nomor dibandingkan dengan `norm()` (huruf besar, tanpa spasi). Nomor tetangga sama tapi No. Hak beda (`hakBeda`) = bidang lain, tidak dicocokkan lewat nomor. Panel bidang terpilih: "Disebut sebagai tetangga oleh" + coretan tanda yang tak dipakai susun terakhir (`S.tataBuang`).
 
 ## Peta kode di index.html (cari judul bagian `/* ===== ... ===== */`)
 - UTIL, GEOMETRI (`keDunia`, `keLokal`, `pusat`, `luasPoly`)
