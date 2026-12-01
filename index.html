@@ -778,7 +778,7 @@ function setMode(m){if(E.smb&&m!=='smb')selesaiSambung();E.mode=m;$('#mJalan').c
     tet:'Klik di posisi setiap <b>nomor pendaftaran tetangga</b> yang tertulis di sekitar bidang, lalu ketik nomornya. Nomor yang sudah diketik otomatis tersimpan saat kamu klik titik berikutnya (titik tanpa nomor dibuang). Klik tanda yang sudah ada untuk mengubah/menghapus; bisa juga diseret. <b>Klik kanan = batalkan titik tetangga terakhir.</b> Kalau tetangganya tidak tertulis, lewati saja.',
     geser:'<b>Seret titik batas (biru) atau titik nomor tetangga (oranye)</b> untuk memindahkannya. Seret area kosong = geser gambar, roda mouse = zoom.',
     potong:'Seret kotak di sekitar bidang beserta nomor-nomor tetangganya, lalu lepas: gambar dipotong. ↶ untuk membatalkan potongan.',
-    jalan:'<b>Gambar jalan:</b> klik titik-titik tepi jalan berkeliling, klik titik pertama untuk menutup. Bisa lebih dari satu potongan jalan. Yang disimpan hanya <b>bentuk jalannya</b> (bukan gambar SU-nya); jalan dari bidang lain otomatis digabung di puzzle. Klik kanan = batalkan titik terakhir.',
+    jalan:'<b>Gambar jalan:</b> klik titik-titik tepi jalan berkeliling, klik titik pertama, <b>klik 2×</b>, atau tekan <b>Enter</b> untuk selesai (otomatis ditutup). Bisa lebih dari satu potongan jalan. Yang disimpan hanya <b>bentuk jalannya</b> (bukan gambar SU-nya); jalan dari bidang lain otomatis digabung di puzzle. Klik kanan = batalkan titik terakhir.',
     smb:`<b>Atur sambungan:</b> seret halaman tempelan (bingkai merah) sampai ujung garisnya bertemu. Panah = geser 1 px (Shift 10 px).
       <span style="white-space:nowrap">Skala tempelan <button type="button" data-sm="sc:-0.005">−</button> <b id="smbSc"></b> <button type="button" data-sm="sc:0.005">+</button></span>
       <span style="white-space:nowrap">Potong tepi putih <button type="button" data-sm="trim:-10">−</button> <b id="smbTr"></b> <button type="button" data-sm="trim:10">+</button></span>
@@ -853,6 +853,12 @@ function selesaiSambung(){const s=E.smb;if(!s)return;const L=s.L,c=document.crea
 function hapusSambungan(){if(E.smb)return batalSambung();let i=-1;E.stack.forEach((x,j)=>{if(x.smb)i=j});if(i<0)return toast('Halaman ini tidak punya sambungan');
   const st=E.stack[i];E.stack=E.stack.slice(0,i);pakaiGeom(st);E.imgData=st.data;const d=E.draft;if(d&&d.hal&&st.data){d.hal[E.hi]=st.data;if(d.gi===E.hi)d.img=st.data;if(S.antrian.includes(d))dbPut('antrian',d)}
   muatGambar(st.src,false);renderTet();toast(`Sambungan halaman ${st.smb} dihapus`,2500)}
+// selesaikan potongan jalan: klik titik pertama, klik 2x, atau Enter – otomatis ditutup jadi poligon (titik terakhir disambung ke titik pertama)
+function selesaiJalan(){const jb=E.jalanBaru,tol=6/E.v.z;while(jb.length>1){const a=jb[jb.length-1],b=jb[jb.length-2];if(Math.hypot(a[0]-b[0],a[1]-b[1])<tol)jb.pop();else break}
+  if(jb.length<3){eDraw();return toast('Jalan perlu minimal 3 titik (kedua tepi jalan)',2000)}E.jalan.push({pts:jb});E.jalanBaru=[];eDraw();
+  toast(`Potongan jalan ke-${E.jalan.length} disimpan (otomatis ditutup). Klik lagi untuk menggambar potongan jalan lain.`,2500)}
+ecv.addEventListener('dblclick',e=>{if(E.mode==='jalan'&&E.jalanBaru.length){e.preventDefault();selesaiJalan()}});
+window.addEventListener('keydown',e=>{if(E.open&&E.mode==='jalan'&&e.key==='Enter'&&E.jalanBaru.length&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();selesaiJalan()}});
 function batalSambung(){const s=E.smb;if(!s)return;pakaiGeom(s.awal);E.smb=null;setMode(E.closed?'tet':'batas');eFit();renderTet();toast('Sambungan dibatalkan',2000)}
 window.addEventListener('keydown',e=>{if(!E.open||!E.smb||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;const st=e.shiftKey?10:1;
   if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();E.smb.sc=Math.max(.5,Math.min(2,+(E.smb.sc+(e.key==='-'?-1:1)*(e.shiftKey?.025:.005)).toFixed(4)));smbAtur();smbInfo();eDraw();return}
@@ -898,7 +904,7 @@ const r=ecv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,q=e2i
     E.drag={m:'pan',sx,sy,vx:E.v.x,vy:E.v.y,gerak:false};return}
   if(E.mode==='smb'){E.drag={m:'smb',sx,sy,dx0:E.smb.dx,dy0:E.smb.dy};return}
   if(E.mode==='potong'){E.drag={m:'crop',a:q,b:q};return}
-  if(E.mode==='jalan'){const jb=E.jalanBaru;if(jb.length>=3){const s0=i2e(jb[0]);if(Math.hypot(s0[0]-sx,s0[1]-sy)<10){E.jalan.push({pts:jb});E.jalanBaru=[];eDraw();return toast(`Potongan jalan ke-${E.jalan.length} disimpan. Klik lagi untuk menggambar potongan jalan lain.`,2500)}}
+  if(E.mode==='jalan'){const jb=E.jalanBaru;if(jb.length>=3){const s0=i2e(jb[0]);if(Math.hypot(s0[0]-sx,s0[1]-sy)<10)return selesaiJalan()}
     jb.push(q);eDraw();return}
   if(E.mode==='batas'){const i=E.poly.findIndex(p=>{const s=i2e(p);return Math.hypot(s[0]-sx,s[1]-sy)<9});
     if(i===0&&!E.closed&&E.poly.length>=3){E.closed=true;eDraw();setMode('tet');keNoSendiri();return}
