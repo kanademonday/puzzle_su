@@ -373,6 +373,7 @@ function letakkanOtomatis(b,lain){
     if(pts.length)sumber=`didekatkan ke ${pts.length} tetangga yang sudah ada`}
   b.rot=0;
   if(pts.length){b.x=pts.reduce((s,p)=>s+p[0],0)/pts.length;b.y=pts.reduce((s,p)=>s+p[1],0)/pts.length}
+  else if(lain.length&&(sumber=letakDekatNomor(b,lain)||'')){}
   else if(lain.length){let mx=-Infinity,ys=[];lain.forEach(o=>o.poly.forEach(q=>{const w=keDunia(o,q);mx=Math.max(mx,w[0]);ys.push(w[1])}));
     const r=Math.sqrt(luasPoly(b.poly))*b.s;b.x=mx+r*0.8+10;b.y=ys.reduce((a,c)=>a+c,0)/ys.length;sumber='belum ada tetangga yang cocok – diletakkan di samping'}
   else{b.x=0;b.y=0;sumber='bidang pertama di peta ini'}
@@ -395,6 +396,26 @@ function mtv(A,pa,B,pb){let best=Infinity,ax=null; // vektor untuk mengeluarkan 
     const o=Math.min(a1,b1)-Math.max(a0,b0);if(o<=0)return null;
     if(o<best){best=o;const sg=((pb[0]-pa[0])*nx+(pb[1]-pa[1])*ny)<0?-1:1;ax=[nx*sg*o,ny*sg*o]}}
   return ax}
+/* Bidang TANPA hubungan tetangga: diletakkan menempel ke bidang yang NOMOR PENDAFTARAN-nya paling dekat (prioritas terakhir,
+   setelah semua hubungan tetangga selesai). Dicoba semua pasangan titik sudut (sudut bidang ini = sudut bidang acuan), tanpa tumpang-tindih,
+   dipilih yang garis batasnya paling banyak menempel (batas berimpit) – putaran tidak diubah. */
+const angkaNo=b=>{const m=String(b.no||'').match(/\d+/);return m?+m[0]:NaN};
+function jarakSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;let t=L?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)}
+function letakDekatNomor(b,lain){const nb=angkaNo(b);if(isNaN(nb))return null;
+  const ref=lain.filter(o=>!isNaN(angkaNo(o))).sort((x,y)=>Math.abs(angkaNo(x)-nb)-Math.abs(angkaNo(y)-nb)).slice(0,4);if(!ref.length)return null;
+  const GX=geomLokal(b),HX=hull(GX),RX=Math.max(...GX.map(v=>Math.hypot(v[0],v[1]))),tol=.3;
+  const ob=lain.map(o=>{const g=geomLokal(o);return{g,h:hull(g),p:[o.x,o.y],R:Math.max(...g.map(v=>Math.hypot(v[0],v[1])))}});
+  const pk=S.peta.find(p=>p.id===b.petaId);if(pk&&pk.bayangan){const gs=ukuranBayangan(lain)/2,sq=[[-gs,-gs],[gs,-gs],[gs,gs],[-gs,gs]];Object.values(pk.bayangan).forEach(g=>ob.push({g:sq,h:sq,p:[g.x,g.y],R:gs*1.42,ghost:true}))}
+  let best=null;
+  ref.forEach((R,rk)=>{const oR=ob[lain.indexOf(R)];for(const c of oR.g)for(const a of GX){const pos=[oR.p[0]+c[0]-a[0],oR.p[1]+c[1]-a[1]];
+      let tabrak=false,kontak=0;const dekat=ob.filter(o=>Math.hypot(o.p[0]-pos[0],o.p[1]-pos[1])<o.R+RX+tol);
+      for(const o of dekat){const v=mtv(o.h,o.p,HX,pos);if(v&&Math.hypot(v[0],v[1])>.1){tabrak=true;break}}if(tabrak)continue;
+      for(let i=0;i<GX.length;i++){const p1=GX[i],p2=GX[(i+1)%GX.length],L=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]);let k=0;
+        for(let t=0;t<=6;t++){const q=[pos[0]+p1[0]+(p2[0]-p1[0])*t/6,pos[1]+p1[1]+(p2[1]-p1[1])*t/6];
+          if(dekat.some(o=>!o.ghost&&o.g.some((u,j)=>jarakSeg(q,[o.p[0]+u[0],o.p[1]+u[1]],[o.p[0]+o.g[(j+1)%o.g.length][0],o.p[1]+o.g[(j+1)%o.g.length][1]])<tol)))k++}
+        kontak+=L*k/7}
+      const skor=kontak*(1-.15*rk);if(!best||skor>best.skor)best={skor,pos,R}}});
+  if(!best)return null;b.x=best.pos[0];b.y=best.pos[1];return `tanpa tetangga – ditempelkan ke bidang nomor terdekat (${best.R.no})`}
 function susunTata(daftar,bebas){
   const nReal=daftar.length,petaObj=S.peta.find(p=>p.id===daftar[0]?.petaId),nodes=daftar.map(b=>({b,ghost:false}));
   const idx=new Map(daftar.map((b,i)=>[norm(b.no),i])),G=daftar.map(geomLokal);
@@ -413,6 +434,8 @@ function susunTata(daftar,bebas){
   const free=nodes.map(nd=>nd.ghost||(bebas.has(nd.b)&&!nd.b.kunci));
   // tiap kelompok yang saling terhubung butuh satu patokan (bidang asli)
   const adj=nodes.map(()=>[]);K.forEach(k=>{adj[k.i].push(k.j);adj[k.j].push(k.i)});const seen=nodes.map(()=>false);
+  // bidang tanpa hubungan tetangga sama sekali: tidak ikut disusun di sini, diletakkan paling akhir dekat nomor terdekat
+  const iso=nodes.map((nd,i)=>i<nReal&&!adj[i].length&&free[i]);iso.forEach((v,i)=>{if(v)free[i]=false});
   for(let s0=0;s0<nReal;s0++){if(seen[s0])continue;const comp=[],st=[s0];seen[s0]=true;
     while(st.length){const x=st.pop();comp.push(x);adj[x].forEach(y=>{if(!seen[y]){seen[y]=true;st.push(y)}})}
     if(comp.every(x=>free[x])){const re=comp.filter(x=>x<nReal),a=re.reduce((a,x)=>adj[x].length>adj[a].length?x:a,re[0]);free[a]=false}}
@@ -425,7 +448,7 @@ function susunTata(daftar,bebas){
     if(n<IT-40){const acc=nodes.map(()=>[0,0,0]);
       K.forEach(k=>{acc[k.j][0]+=P[k.i][0]+k.d[0];acc[k.j][1]+=P[k.i][1]+k.d[1];acc[k.j][2]++;acc[k.i][0]+=P[k.j][0]-k.d[0];acc[k.i][1]+=P[k.j][1]-k.d[1];acc[k.i][2]++});
       for(let i=0;i<N;i++)if(free[i]&&acc[i][2]){const w=nodes[i].ghost?1:n>IT*.5?.15:.5;P[i][0]+=w*(acc[i][0]/acc[i][2]-P[i][0]);P[i][1]+=w*(acc[i][1]/acc[i][2]-P[i][1])}}
-    if(n>IT*.35)for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){if(!free[i]&&!free[j])continue;const r=Rd[i]+Rd[j];
+    if(n>IT*.35)for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){if((!free[i]&&!free[j])||iso[i]||iso[j])continue;const r=Rd[i]+Rd[j];
       if(Math.abs(P[i][0]-P[j][0])>r||Math.abs(P[i][1]-P[j][1])>r)continue;const v=mtv(H[i],P[i],H[j],P[j]);if(!v||Math.hypot(v[0],v[1])<.02)continue;
       const gi=nodes[i].ghost,gj=nodes[j].ghost;
       if(gi&&!gj){P[i][0]-=v[0];P[i][1]-=v[1]}else if(gj&&!gi){P[j][0]+=v[0];P[j][1]+=v[1]}
@@ -437,12 +460,18 @@ function susunTata(daftar,bebas){
       if(free[i]&&free[j]){P[i][0]-=best[0]*w/2;P[i][1]-=best[1]*w/2;P[j][0]+=best[0]*w/2;P[j][1]+=best[1]*w/2}else if(free[j]){P[j][0]+=best[0]*w;P[j][1]+=best[1]*w}else{P[i][0]-=best[0]*w;P[i][1]-=best[1]*w}}}
   let n=0;daftar.forEach((b,i)=>{if(free[i]&&Math.hypot(b.x-P[i][0],b.y-P[i][1])>1e-3){b.x=P[i][0];b.y=P[i][1];simpanBidang(b);n++}});
   if(petaObj){petaObj.bayangan={};nodes.forEach((nd,i)=>{if(nd.ghost)petaObj.bayangan[nd.n]={x:+P[i][0].toFixed(3),y:+P[i][1].toFixed(3)}});dbPut('peta',petaObj)}
-  return{n,k:K.length,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
+  // prioritas terakhir: bidang tanpa tetangga, berurutan mulai yang nomornya paling dekat dengan bidang yang sudah tersusun (bisa berantai 150→151→152)
+  const sisa=daftar.filter((b,i)=>iso[i]),dekat=new Set();
+  if(sisa.length){const taruh=daftar.filter((b,i)=>!iso[i]),beda=(x,ys)=>Math.min(...ys.map(y=>Math.abs(angkaNo(x)-angkaNo(y))).filter(v=>!isNaN(v)),Infinity);
+    if(!taruh.length){sisa.sort((x,y)=>(angkaNo(x)||0)-(angkaNo(y)||0));taruh.push(sisa.shift())}
+    while(sisa.length){let bi=0,bv=Infinity;sisa.forEach((x,i)=>{const v=beda(x,taruh);if(v<bv){bv=v;bi=i}});const X=sisa.splice(bi,1)[0];
+      if(letakDekatNomor(X,taruh)){simpanBidang(X);n++;dekat.add(X)}taruh.push(X)}}
+  return{n,k:K.length,dekat,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
 function simpanUndoTata(){S.undoTata=bidangAktif().map(b=>[b,b.x,b.y,b.rot])}
 function batalTata(){if(!S.undoTata)return;S.undoTata.forEach(([b,x,y,r])=>{b.x=x;b.y=y;b.rot=r;simpanBidang(b)});S.undoTata=null;renderSide();draw();toast('Susunan dikembalikan seperti sebelumnya',2500)}
 /* Kembalikan satu bidang ke posisi perkiraan (bidang lain jadi patokan) */
 function kembalikanPerkiraan(b){simpanUndoTata();const d=bidangAktif();b.rot=0;const r=susunTata(d,new Set([b]));
-  let m;if(!r.terhubung.has(b)){m=letakkanOtomatis(b,d.filter(x=>x!==b));simpanBidang(b)}else m='mengikuti semua tetangganya';
+  let m;if(r.dekat.has(b))m='tanpa tetangga – ditempelkan ke bidang nomor terdekat';else if(!r.terhubung.has(b)){m=letakkanOtomatis(b,d.filter(x=>x!==b));simpanBidang(b)}else m='mengikuti semua tetangganya';
   renderSide();draw();toast(`Bidang ${b.no} dikembalikan ke perkiraan – ${m}`,3500)}
 /* Susun otomatis seluruh peta: semua bidang tidak terkunci ikut menyesuaikan */
 function susunSemua(diam){const d=bidangAktif();if(d.length<2)return;if(!diam)simpanUndoTata();const r=susunTata(d,new Set(d));draw();renderSide();
