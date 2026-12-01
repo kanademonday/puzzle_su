@@ -439,20 +439,42 @@ function susunTata(daftar,bebas){
   const lama=(petaObj&&petaObj.bayangan)||{};
   const P=nodes.map((nd,i)=>{if(!nd.ghost)return[nd.b.x,nd.b.y];const g=lama[nd.n];if(g)return[g.x,g.y];const T=tanda[i];return T.length?[T.reduce((s,p)=>s+p[0],0)/T.length,T.reduce((s,p)=>s+p[1],0)/T.length]:[0,0]});
   const free=nodes.map(nd=>nd.ghost||(bebas.has(nd.b)&&!nd.b.kunci));
-  // tiap kelompok yang saling terhubung butuh satu patokan (bidang asli)
-  const adj=nodes.map(()=>[]);K.forEach(k=>{adj[k.i].push(k.j);adj[k.j].push(k.i)});const seen=nodes.map(()=>false);
+  const adj=nodes.map(()=>[]);K.forEach(k=>{adj[k.i].push(k.j);adj[k.j].push(k.i)});
   // bidang tanpa hubungan tetangga sama sekali: tidak ikut disusun di sini, diletakkan paling akhir dekat nomor terdekat
   const iso=nodes.map((nd,i)=>i<nReal&&!adj[i].length&&free[i]);iso.forEach((v,i)=>{if(v)free[i]=false});
-  const KOMP=[];
-  for(let s0=0;s0<nReal;s0++){if(seen[s0])continue;const comp=[],st=[s0];seen[s0]=true;
-    while(st.length){const x=st.pop();comp.push(x);adj[x].forEach(y=>{if(!seen[y]){seen[y]=true;st.push(y)}})}
-    if(!iso[s0])KOMP.push(comp);
-    if(comp.every(x=>free[x])){const re=comp.filter(x=>x<nReal),a=re.reduce((a,x)=>adj[x].length>adj[a].length?x:a,re[0]);free[a]=false}}
   const IT=300,N=nodes.length;
-  // TAHAP 1 – kuadrat terkecil (Gauss-Seidel): posisi yang paling cocok dengan SEMUA tanda tetangga sekaligus, tidak tergantung posisi awal
-  {const nb=nodes.map(()=>[]);K.forEach(k=>{nb[k.j].push([k.i,k.d[0],k.d[1]]);nb[k.i].push([k.j,-k.d[0],-k.d[1]])});
-   for(let it=0;it<3000;it++){let mv=0;for(let i=0;i<N;i++){if(!free[i]||!nb[i].length)continue;let x=0,y=0;for(const[j,dx,dy]of nb[i]){x+=P[j][0]+dx;y+=P[j][1]+dy}
-       x/=nb[i].length;y/=nb[i].length;const g=1.6*(x-P[i][0]),h=1.6*(y-P[i][1]);mv=Math.max(mv,Math.abs(g)+Math.abs(h));P[i][0]+=g;P[i][1]+=h}if(mv<1e-5)break}}
+  const Rs=Rd.slice(0,nReal).sort((a,b)=>a-b),tol=Math.max(1.5,.25*(Rs[Rs.length>>1]||6));
+  // TAHAP 1a – MERAKIT seperti puzzle: mulai dari bidang paling banyak hubungannya, lalu satu per satu bidang ditempel di posisi yang
+  // DISETUJUI paling banyak tanda tetangga (tanda timbal-balik – A menyebut B dan B menyebut A – paling dipercaya) dan tidak menumpuk bidang lain.
+  // Tanda yang bertentangan dengan rakitan (salah baca / nomor seri lain) dibuang, jadi tidak menarik bidang ke tempat yang salah.
+  const arah=new Set(K.map(k=>k.i+'>'+k.j));K.forEach(k=>{k.mut=arah.has(k.j+'>'+k.i);k.w=0});
+  const nbR=nodes.map(()=>[]);K.forEach(k=>{if(k.i<nReal&&k.j<nReal){nbR[k.j].push({o:k.i,d:k.d,k});nbR[k.i].push({o:k.j,d:[-k.d[0],-k.d[1]],k})}});
+  const taruh=nodes.map(()=>false),rakit=nodes.map(()=>-1),benih=[],macet=new Set();let ditaruh=[],nR=0;
+  const kena=(i,q,ra)=>{for(const j of ditaruh){if(rakit[j]!==ra)continue;const r=Rd[i]+Rd[j];if(Math.abs(q[0]-P[j][0])>r||Math.abs(q[1]-P[j][1])>r)continue;const v=mtv(H[j],P[j],H[i],q);if(v&&Math.hypot(v[0],v[1])>tol)return true}return false};
+  const kelompokUsul=i=>{const c=nbR[i].filter(e=>taruh[e.o]&&rakit[e.o]===nR).map(e=>({p:[P[e.o][0]+e.d[0],P[e.o][1]+e.d[1]],w:e.k.mut?1:.4}));const out=[],dipakai=new Set();
+    c.map(a=>{const ag=c.filter(b=>Math.hypot(b.p[0]-a.p[0],b.p[1]-a.p[1])<tol*1.5),w=ag.reduce((s,b)=>s+b.w,0),sw=ag.reduce((s,b)=>s+b.w,0);
+      return{w,ag,pos:[ag.reduce((s,b)=>s+b.w*b.p[0],0)/sw,ag.reduce((s,b)=>s+b.w*b.p[1],0)/sw]}}).sort((x,y)=>y.w-x.w).forEach(g=>{const key=g.ag.map(b=>c.indexOf(b)).sort().join();if(!dipakai.has(key)){dipakai.add(key);out.push(g)}});return out};
+  for(let i=0;i<nReal;i++)if(!free[i]&&!iso[i]){taruh[i]=true;rakit[i]=0;ditaruh.push(i);benih.push(i)}
+  for(let aman=0;aman<nReal*3;aman++){let pilih=null;
+    for(let i=0;i<nReal;i++){if(taruh[i]||iso[i]||macet.has(i))continue;const g=kelompokUsul(i);if(g.length&&(!pilih||g[0].w>pilih.g[0].w))pilih={i,g}}
+    if(pilih){const ok=pilih.g.find(g=>!kena(pilih.i,g.pos,nR));if(ok){P[pilih.i]=ok.pos;taruh[pilih.i]=true;rakit[pilih.i]=nR;ditaruh.push(pilih.i);macet.clear()}else macet.add(pilih.i);continue}
+    // tidak ada lagi yang tersambung ke rakitan: mulai kelompok baru dari bidang yang hubungannya paling banyak
+    let sb=-1,sd=-1;for(let i=0;i<nReal;i++){if(taruh[i]||iso[i])continue;const d=nbR[i].reduce((s,e)=>s+(e.k.mut?1:.4),0);if(d>sd){sd=d;sb=i}}
+    if(sb<0)break;if(ditaruh.length)nR++;taruh[sb]=true;rakit[sb]=nR;ditaruh.push(sb);benih.push(sb);macet.clear()}
+  // tanda yang cocok dengan rakitan dipakai (bobot 1), yang bertentangan dibuang (0)
+  K.forEach(k=>{if(k.i<nReal&&k.j<nReal){const r=Math.hypot(P[k.j][0]-P[k.i][0]-k.d[0],P[k.j][1]-P[k.i][1]-k.d[1]);k.w=r<tol*1.5?1:0}});
+  // kelompok baru menurut tanda yang dipakai; kotak bayangan ikut kelompok yang paling banyak menyebutnya
+  const adjW=nodes.map(()=>[]);K.forEach(k=>{if(k.w&&k.j<nReal){adjW[k.i].push(k.j);adjW[k.j].push(k.i)}});
+  const kompId=nodes.map(()=>-1),KOMP=[];
+  for(let s0=0;s0<nReal;s0++){if(kompId[s0]>=0||iso[s0])continue;const comp=[],st=[s0];kompId[s0]=KOMP.length;
+    while(st.length){const x=st.pop();comp.push(x);adjW[x].forEach(y=>{if(kompId[y]<0){kompId[y]=KOMP.length;st.push(y)}})}KOMP.push(comp)}
+  for(let g=nReal;g<N;g++){const hit={};K.forEach(k=>{if(k.j===g&&kompId[k.i]>=0)hit[kompId[k.i]]=(hit[kompId[k.i]]||0)+1});
+    const c=Object.keys(hit).sort((a,b)=>hit[b]-hit[a])[0];if(c===undefined)continue;kompId[g]=+c;KOMP[+c].push(g);K.forEach(k=>{if(k.j===g)k.w=kompId[k.i]===+c?1:0})}
+  // TAHAP 1b – kuadrat terkecil hanya dengan tanda yang dipakai (patokan: bidang awal tiap kelompok / bidang terkunci)
+  {const tetapLS=new Set(benih);KOMP.forEach(c=>{if(!c.some(x=>tetapLS.has(x)||!free[x])){const a=c.find(x=>x<nReal);if(a!==undefined)tetapLS.add(a)}});
+   const nb=nodes.map(()=>[]);K.forEach(k=>{if(!k.w)return;nb[k.j].push([k.i,k.d[0],k.d[1]]);nb[k.i].push([k.j,-k.d[0],-k.d[1]])});
+   for(let it=0;it<3000;it++){let mv=0;for(let i=0;i<N;i++){if(!free[i]||tetapLS.has(i)||!nb[i].length)continue;let x=0,y=0;for(const[j,dx,dy]of nb[i]){x+=P[j][0]+dx;y+=P[j][1]+dy}
+       x/=nb[i].length;y/=nb[i].length;const g=1.6*(x-P[i][0]),h=1.6*(y-P[i][1]);mv=Math.max(mv,Math.abs(g)+Math.abs(h));P[i][0]+=g;P[i][1]+=h}if(mv<1e-4)break}}
   // TAHAP 2 – kelompok yang tidak saling terhubung digeser UTUH (tanpa mengubah bentuknya) sampai tidak bertumpuk dengan kelompok lain
   const pindah=nodes.map(()=>false);
   {const nyata=c=>c.filter(x=>x<nReal),bebasK=c=>c.every(x=>free[x]||(!nodes[x].ghost&&nodes[x].b&&!nodes[x].b.kunci&&bebas.has(nodes[x].b)));
@@ -465,14 +487,16 @@ function susunTata(daftar,bebas){
        let dx=cc[0]-ct[0],dy=cc[1]-ct[1],L=Math.hypot(dx,dy);if(L<1e-6){dx=1;dy=0;L=1}dx/=L;dy/=L;let t=0;while(t<3000&&tabrak(rc,dx*t,dy*t))t+=1;t+=2;
        c.forEach(x=>{P[x][0]+=dx*t;P[x][1]+=dy*t;pindah[x]=true})}
      tetap.push(...rc)})}
+  // patokan sementara (dipakai hanya agar tahap 1 punya titik acuan) boleh ikut bergeser di tahap 3, kecuali bidang terkunci / di luar yang disusun
+  daftar.forEach((b,i)=>{if(!free[i]&&!iso[i]&&!b.kunci&&bebas.has(b)&&adj[i].length)free[i]=true});
   // TAHAP 3 – penghalusan: kendala lemah + dorong tumpang-tindih + satukan titik sudut (tidak boleh menimbulkan tumpang-tindih baru)
   // pasangan tetangga (bidang asli) untuk menyatukan titik sudut: titik di tengah garis lurus (pertemuan batas tetangga) disatukan dengan sudut tetangganya
   // titik jalan (koordinat relatif pusat bidang) – jalan dari bidang bertetangga ikut disambungkan
   const JL=nodes.map(nd=>{if(nd.ghost)return[];const b=nd.b,co=Math.cos(b.rot),si=Math.sin(b.rot);return(b.jalan||[]).flatMap(j=>j.pts.map(q=>{const dx=(q[0]-b.c[0])*b.s,dy=(q[1]-b.c[1])*b.s;return[dx*co-dy*si,dx*si+dy*co]}))});
-  const PAIR=[...new Map(K.filter(k=>k.i<nReal&&k.j<nReal).map(k=>{const a=Math.min(k.i,k.j),b=Math.max(k.i,k.j);return[a+'_'+b,[a,b]]})).values()];
+  const PAIR=[...new Map(K.filter(k=>k.i<nReal&&k.j<nReal&&k.w>=.2).map(k=>{const a=Math.min(k.i,k.j),b=Math.max(k.i,k.j);return[a+'_'+b,[a,b]]})).values()];
   for(let n=0;n<IT;n++){
     if(n<IT-40){const acc=nodes.map(()=>[0,0,0]);
-      K.forEach(k=>{acc[k.j][0]+=P[k.i][0]+k.d[0];acc[k.j][1]+=P[k.i][1]+k.d[1];acc[k.j][2]++;acc[k.i][0]+=P[k.j][0]-k.d[0];acc[k.i][1]+=P[k.j][1]-k.d[1];acc[k.i][2]++});
+      K.forEach(k=>{if(k.w<.2)return;acc[k.j][0]+=P[k.i][0]+k.d[0];acc[k.j][1]+=P[k.i][1]+k.d[1];acc[k.j][2]++;acc[k.i][0]+=P[k.j][0]-k.d[0];acc[k.i][1]+=P[k.j][1]-k.d[1];acc[k.i][2]++});
       for(let i=0;i<N;i++)if(free[i]&&acc[i][2]){const w=nodes[i].ghost?1:.12;P[i][0]+=w*(acc[i][0]/acc[i][2]-P[i][0]);P[i][1]+=w*(acc[i][1]/acc[i][2]-P[i][1])}}
     if(n>20)for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){if((!free[i]&&!free[j])||iso[i]||iso[j])continue;const r=Rd[i]+Rd[j];
       if(Math.abs(P[i][0]-P[j][0])>r||Math.abs(P[i][1]-P[j][1])>r)continue;const v=mtv(H[i],P[i],H[j],P[j]);if(!v||Math.hypot(v[0],v[1])<.02)continue;
@@ -498,7 +522,7 @@ function susunTata(daftar,bebas){
     if(parkir.length&&taruh.length){let mx=-Infinity,my=Infinity;taruh.forEach(o=>geomLokal(o).forEach(v=>{mx=Math.max(mx,o.x+v[0]);my=Math.min(my,o.y+v[1])}));let y=my;
       parkir.forEach(X=>{const g=geomLokal(X),x0=Math.min(...g.map(v=>v[0])),y0=Math.min(...g.map(v=>v[1])),y1=Math.max(...g.map(v=>v[1]));
         X.x=mx+15-x0;X.y=y-y0;y+=y1-y0+5;simpanBidang(X);n++})}}
-  return{n,k:K.length,dekat,parkir,terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
+  return{n,k:K.length,dekat,parkir,buang:K.filter(k=>k.i<nReal&&k.j<nReal&&!k.w).sort((a,b)=>a.mut-b.mut).map(k=>daftar[k.i].no+'→'+daftar[k.j].no),terhubung:new Set(K.flatMap(k=>[nodes[k.i].b,nodes[k.j].b]).filter(Boolean))}}
 function simpanUndoTata(){S.undoTata=bidangAktif().map(b=>[b,b.x,b.y,b.rot])}
 function batalTata(){if(!S.undoTata)return;S.undoTata.forEach(([b,x,y,r])=>{b.x=x;b.y=y;b.rot=r;simpanBidang(b)});S.undoTata=null;renderSide();draw();toast('Susunan dikembalikan seperti sebelumnya',2500)}
 /* Kembalikan satu bidang ke posisi perkiraan (bidang lain jadi patokan) */
@@ -507,7 +531,7 @@ function kembalikanPerkiraan(b){simpanUndoTata();const d=bidangAktif();b.rot=0;c
   renderSide();draw();toast(`Bidang ${b.no} dikembalikan ke perkiraan – ${m}`,3500)}
 /* Susun otomatis seluruh peta: semua bidang tidak terkunci ikut menyesuaikan */
 function susunSemua(diam){const d=bidangAktif();if(d.length<2)return;if(!diam)simpanUndoTata();const r=susunTata(d,new Set(d));draw();renderSide();
-  if(!diam){fit();toast(`${r.n} bidang disusun dari ${r.k} hubungan tetangga${d.some(b=>b.kunci)?' (bidang terkunci 🔒 jadi patokan)':''}${r.parkir.length?`. ${r.parkir.length} bidang tanpa tetangga & tanpa nomor berdekatan diparkir di kanan peta (${r.parkir.map(b=>b.no).join(', ')})`:''}. Tidak cocok? klik ↶ Batalkan susunan.`,5000)}return r}
+  if(!diam){fit();toast(`${r.n} bidang disusun dari ${r.k} hubungan tetangga${d.some(b=>b.kunci)?' (bidang terkunci 🔒 jadi patokan)':''}${r.buang.length?`. ${r.buang.length} tanda tetangga tidak dipakai karena bertentangan dengan tanda lain (${r.buang.slice(0,6).join(', ')}${r.buang.length>6?', …':''})`:''}${r.parkir.length?`. ${r.parkir.length} bidang tanpa tetangga & tanpa nomor berdekatan diparkir di kanan peta (${r.parkir.map(b=>b.no).join(', ')})`:''}. Tidak cocok? klik ↶ Batalkan susunan.`,5000)}return r}
 
 /* Kandidat landing: bidang belum landing yang menempel (di puzzle) atau bertetangga (menurut SU) dengan bidang sudah landing */
 const TOL_DEMPET=1.5; // meter
