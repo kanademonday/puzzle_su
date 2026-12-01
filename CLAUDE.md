@@ -17,7 +17,7 @@ lokasi bidang yang sudah / belum landing di Bhumi ATR. Bahasa UI & jawaban: **Ba
 - UTIL, GEOMETRI (`keDunia`, `keLokal`, `pusat`, `luasPoly`)
 - PENYIMPANAN (IndexedDB, `ambilGambar`)
 - DATA: `infoTetangga()` → `{ada, kosong, garis}`; `letakkanOtomatis()` → posisi awal bidang baru
-- JALAN: mode editor `jalan` (poligon tepi jalan, bisa banyak) → `b.jalan=[{pts}]` (px gambar, hanya bentuk, gambar SU tidak disimpan); geometri editor dipindah bersama lewat `snapGeom`/`pakaiGeom`/`ubahGeom`; di puzzle semua jalan digambar gabung (garis dulu lalu isi), susun otomatis ikut menyatukan titik jalan antar tetangga (`JL`), DXF/LISP layer `JALAN`
+- JALAN: mode editor `jalan` (poligon tepi jalan, bisa banyak; selesai = klik titik pertama / klik 2× / Enter → `selesaiJalan()` otomatis ditutup) → `b.jalan=[{pts}]` (px gambar, hanya bentuk, gambar SU tidak disimpan); geometri editor dipindah bersama lewat `snapGeom`/`pakaiGeom`/`ubahGeom`; di puzzle semua jalan digambar gabung (garis dulu lalu isi), susun otomatis ikut menyatukan titik jalan antar tetangga (`JL`), DXF/LISP layer `JALAN`
 - KINERJA: `draw()` hanya menjadwalkan `gambar()` sekali per frame (requestAnimationFrame); `memo()` + `VER` (naik di simpanBidang & renderSide) untuk hasil berat; `potongan()` cache gambar terpotong sesuai batas & diperkecil (maks 900 px), gambar asli hanya saat sangat diperbesar; bidang di luar layar dilewati
 - PUZZLE: `gambar()`, interaksi pointer (geser, putar via handle, snap titik sudut), `fit()`
 - PANEL SAMPING: `renderSide()`
