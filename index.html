@@ -778,15 +778,24 @@ function setMode(m){if(E.smb&&m!=='smb')selesaiSambung();E.mode=m;$('#mJalan').c
     geser:'<b>Seret titik batas (biru) atau titik nomor tetangga (oranye)</b> untuk memindahkannya. Seret area kosong = geser gambar, roda mouse = zoom.',
     potong:'Seret kotak di sekitar bidang beserta nomor-nomor tetangganya, lalu lepas: gambar dipotong. ↶ untuk membatalkan potongan.',
     jalan:'<b>Gambar jalan:</b> klik titik-titik tepi jalan berkeliling, klik titik pertama untuk menutup. Bisa lebih dari satu potongan jalan. Yang disimpan hanya <b>bentuk jalannya</b> (bukan gambar SU-nya); jalan dari bidang lain otomatis digabung di puzzle. Klik kanan = batalkan titik terakhir.',
-    smb:'<b>Atur sambungan:</b> seret halaman tempelan (bergaris merah) sampai garis-garisnya menyambung. Panah keyboard = geser 1 px (Shift = 10 px). <button type="button" class="pri" id="smbSelesai">✅ Selesai sambung</button> <button type="button" id="smbBatalkan">✖ Batalkan</button>'}[m];
-  if(m==='smb'){$('#smbSelesai').onclick=()=>setMode(E.closed?'tet':'batas');$('#smbBatalkan').onclick=batalSambung}eDraw()}
+    smb:`<b>Atur sambungan:</b> seret halaman tempelan (bingkai merah) sampai ujung garisnya bertemu. Panah = geser 1 px (Shift 10 px).
+      <span style="white-space:nowrap">Skala tempelan <button type="button" data-sm="sc:-0.005">−</button> <b id="smbSc"></b> <button type="button" data-sm="sc:0.005">+</button></span>
+      <span style="white-space:nowrap">Potong tepi putih <button type="button" data-sm="trim:-10">−</button> <b id="smbTr"></b> <button type="button" data-sm="trim:10">+</button></span>
+      <label style="display:inline;font-size:12px;margin:0"><input type="checkbox" id="smbTembus" style="width:auto"> tembus pandang</label>
+      <button type="button" class="pri" id="smbSelesai">✅ Selesai sambung</button> <button type="button" id="smbBatalkan">✖ Batalkan</button>`}[m];
+  if(m==='smb'){$('#smbSelesai').onclick=()=>setMode(E.closed?'tet':'batas');$('#smbBatalkan').onclick=batalSambung;smbInfo();
+    $('#smbTembus').checked=!!E.smb.tembus;$('#smbTembus').onchange=e=>{E.smb.tembus=e.target.checked;eDraw()};
+    document.querySelectorAll('#eHint [data-sm]').forEach(bt=>bt.onclick=ev=>{const[k,v]=bt.dataset.sm.split(':'),f=ev.shiftKey?5:1,s=E.smb;if(!s)return;
+      if(k==='sc')s.sc=Math.max(.5,Math.min(2,+(s.sc+(+v)*f).toFixed(4)));else s.trim=Math.max(0,Math.min((s.pos==='kanan'||s.pos==='kiri'?s.B.width:s.B.height)*.5,(s.trim||0)+(+v)*f));
+      smbAtur();smbInfo();eDraw()})}eDraw()}
+function smbInfo(){const s=E.smb;if(!s||!$('#smbSc'))return;$('#smbSc').textContent=(s.sc*100).toFixed(1)+'%';$('#smbTr').textContent=Math.round(s.trim||0)+' px'}
 function eUkur(){const r=ecv.getBoundingClientRect();ecv.width=Math.max(1,r.width*DPR);ecv.height=Math.max(1,r.height*DPR);eDraw()}
 function eFit(){if(!E.img)return;const W=ecv.clientWidth,H=ecv.clientHeight,z=Math.min(W/E.img.width,H/E.img.height)*.95;E.v={z,x:(W-E.img.width*z)/2,y:(H-E.img.height*z)/2};eDraw()}
 const e2i=(x,y)=>[(x-E.v.x)/E.v.z,(y-E.v.y)/E.v.z],i2e=q=>[q[0]*E.v.z+E.v.x,q[1]*E.v.z+E.v.y];
 function eDraw(){const c=ectx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,ecv.width,ecv.height);if(!E.img)return;
   c.setTransform(DPR*E.v.z,0,0,DPR*E.v.z,DPR*E.v.x,DPR*E.v.y);
-  if(E.smb){const s=E.smb,L=s.L;c.drawImage(s.A,L.ax,L.ay);c.globalAlpha=E.drag&&E.drag.m==='smb'?.75:.92;c.drawImage(s.B,L.bx,L.by);c.globalAlpha=1;
-    c.strokeStyle='#e11d48';c.lineWidth=2/E.v.z;c.setLineDash([10/E.v.z,6/E.v.z]);c.strokeRect(L.bx,L.by,s.B.width,s.B.height);c.setLineDash([])}else c.drawImage(E.img,0,0);
+  if(E.smb){const s=E.smb,L=s.L;c.drawImage(s.A,L.ax,L.ay);c.globalAlpha=s.tembus?.55:.95;c.drawImage(s.B,...L.src,L.bx,L.by,L.bw,L.bh);c.globalAlpha=1;
+    c.strokeStyle='#e11d48';c.lineWidth=2/E.v.z;c.setLineDash([10/E.v.z,6/E.v.z]);c.strokeRect(L.bx,L.by,L.bw,L.bh);c.setLineDash([])}else c.drawImage(E.img,0,0);
   // jalan
   E.jalan.forEach(j=>{c.beginPath();j.pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.fillStyle='#78716c55';c.fill();c.strokeStyle='#44403c';c.lineWidth=2.5/E.v.z;c.stroke()});
   if(E.jalanBaru.length){c.beginPath();E.jalanBaru.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.strokeStyle='#44403c';c.lineWidth=2.5/E.v.z;c.setLineDash([8/E.v.z,5/E.v.z]);c.stroke();c.setLineDash([]);
@@ -811,21 +820,37 @@ window.addEventListener('keydown',e=>{if(E.open&&(e.ctrlKey||e.metaKey)&&e.key.t
 function sambungHal(k,pos){const hal=E.draft&&E.draft.hal;if(!E.img||!hal||!hal[k])return;if(k===E.hi)return toast('Pilih halaman lain untuk disambung');
   if(E.smb)selesaiSambung();
   const st=E.halState[k];const src=st&&st.data?st.data:hal[k];const B=new Image();
-  B.onload=()=>{E.smb={A:E.img,B,pos,k,dx:0,dy:0,aOff:[0,0],awal:{src:E.img.src,data:E.imgData,...snapGeom()}};smbAtur();setMode('smb');eFitSmb();
-    toast(`Halaman ${k+1} ditempel di ${pos}. Seret halaman tempelan agar garisnya pas, lalu klik ✅ Selesai sambung.`,5000)};
+  B.onload=()=>{const lawan={kanan:'kiri',kiri:'kanan',atas:'bawah',bawah:'atas'}[pos],tA=tepiPutih(E.img,pos),tB=tepiPutih(B,lawan);
+    // tepi putih halaman ini ditutup oleh tempelan (menumpuk), tepi putih tempelan dipotong
+    E.smb={A:E.img,B,pos,k,sc:1,trim:tB,trimAuto:tB,dx:pos==='kanan'?-tA:pos==='kiri'?tA:0,dy:pos==='bawah'?-tA:pos==='atas'?tA:0,aOff:[0,0],awal:{src:E.img.src,data:E.imgData,...snapGeom()}};
+    smbAtur();setMode('smb');eFitSmb();
+    toast(`Halaman ${k+1} ditempel di ${pos}${tA||tB?' (tepi putih otomatis dirapatkan)':''}. Seret / atur skala & tepi sampai garisnya menyambung, lalu ✅ Selesai sambung.`,6000)};
   B.src=src}
 // letak halaman A (asli) dan B (tempelan) di gambar gabungan; geometri ikut bergeser bila A bergeser
-function smbLetak(){const s=E.smb,A=s.A,B=s.B;let bx=(s.pos==='kanan'?A.width:s.pos==='kiri'?-B.width:0)+s.dx,by=(s.pos==='bawah'?A.height:s.pos==='atas'?-B.height:0)+s.dy;
-  const mx=Math.min(0,bx),my=Math.min(0,by);return{ax:-mx,ay:-my,bx:bx-mx,by:by-my,W:Math.max(A.width,bx+B.width)-mx,H:Math.max(A.height,by+B.height)-my}}
+// sumber halaman tempelan setelah tepi putih di sisi sambungan dipotong (trim), lalu diskalakan (sc)
+function smbSumber(){const s=E.smb,B=s.B,t=Math.round(s.trim||0);
+  if(s.pos==='kanan')return[t,0,B.width-t,B.height];if(s.pos==='kiri')return[0,0,B.width-t,B.height];if(s.pos==='bawah')return[0,t,B.width,B.height-t];return[0,0,B.width,B.height-t]}
+function smbLetak(){const s=E.smb,A=s.A,src=smbSumber(),bw=src[2]*s.sc,bh=src[3]*s.sc;
+  let bx=(s.pos==='kanan'?A.width:s.pos==='kiri'?-bw:0)+s.dx,by=(s.pos==='bawah'?A.height:s.pos==='atas'?-bh:0)+s.dy;
+  const mx=Math.min(0,bx),my=Math.min(0,by);return{ax:-mx,ay:-my,bx:bx-mx,by:by-my,bw,bh,src,W:Math.max(A.width,bx+bw)-mx,H:Math.max(A.height,by+bh)-my}}
+// lebar tepi putih/kosong di satu sisi gambar (dicari dari tepi ke dalam, maks 20%)
+function tepiPutih(img,sisi){const k=Math.min(1,400/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*k)),h=Math.max(1,Math.round(img.height*k));
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);const d=x.getImageData(0,0,w,h).data;
+  const hor=sisi==='kiri'||sisi==='kanan',n=hor?w:h,m=hor?h:w,maks=Math.floor(n*.2);let jml=0;
+  for(let i=0;i<maks;i++){const idx=sisi==='kiri'||sisi==='atas'?i:n-1-i;let sum=0,gelap=0;
+    for(let j=0;j<m;j++){const px=hor?(j*w+idx)*4:(idx*w+j)*4,v=(d[px]+d[px+1]+d[px+2])/3;sum+=v;if(v<150)gelap++}
+    if(sum/m>215&&gelap/m<.02)jml=i+1;else if(i-jml>3)break}
+  return Math.round(jml/k)}
 function smbAtur(){const s=E.smb,L=smbLetak(),ddx=L.ax-s.aOff[0],ddy=L.ay-s.aOff[1];if(ddx||ddy)ubahGeom(q=>[q[0]+ddx,q[1]+ddy]);s.aOff=[L.ax,L.ay];s.L=L}
 function eFitSmb(){const L=E.smb.L,W=ecv.clientWidth,H=ecv.clientHeight,z=Math.min(W/L.W,H/L.H)*.95;E.v={z,x:(W-L.W*z)/2,y:(H-L.H*z)/2};eDraw()}
 function selesaiSambung(){const s=E.smb;if(!s)return;const L=s.L,c=document.createElement('canvas');c.width=Math.round(L.W);c.height=Math.round(L.H);const x=c.getContext('2d');
-  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(s.A,L.ax,L.ay);x.drawImage(s.B,L.bx,L.by);
-  x.strokeStyle='#e11d4866';x.setLineDash([12,8]);x.lineWidth=2;x.strokeRect(L.bx,L.by,s.B.width,s.B.height);
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(s.A,L.ax,L.ay);x.drawImage(s.B,...L.src,L.bx,L.by,L.bw,L.bh);
+  x.strokeStyle='#e11d4866';x.setLineDash([12,8]);x.lineWidth=2;x.strokeRect(L.bx,L.by,L.bw,L.bh);
   E.stack.push(s.awal);const data=c.toDataURL('image/jpeg',.88);E.imgData=data;const d=E.draft;if(d&&d.hal){d.hal[E.hi]=data;if(d.gi===E.hi)d.img=data;if(S.antrian.includes(d))dbPut('antrian',d)}
   E.smb=null;muatGambar(data,false);renderTet();toast('Sambungan disimpan. Batalkan dengan ↶ di mode ✂️ Potong.',3000)}
 function batalSambung(){const s=E.smb;if(!s)return;pakaiGeom(s.awal);E.smb=null;setMode(E.closed?'tet':'batas');eFit();renderTet();toast('Sambungan dibatalkan',2000)}
 window.addEventListener('keydown',e=>{if(!E.open||!E.smb||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;const st=e.shiftKey?10:1;
+  if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();E.smb.sc=Math.max(.5,Math.min(2,+(E.smb.sc+(e.key==='-'?-1:1)*(e.shiftKey?.025:.005)).toFixed(4)));smbAtur();smbInfo();eDraw();return}
   const m={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[e.key];if(!m)return;e.preventDefault();E.smb.dx+=m[0];E.smb.dy+=m[1];smbAtur();eDraw()});
 function putarGambar(arah){if(!E.img)return toast('Belum ada gambar');if(E.smb){selesaiSambung();return toast('Sambungan diselesaikan dulu – klik putar sekali lagi',3000)}const W=E.img.width,H=E.img.height,c=document.createElement('canvas'),x=c.getContext('2d');
   if(arah===2){c.width=W;c.height=H;x.translate(W,H);x.rotate(Math.PI)}else{c.width=H;c.height=W;if(arah===1){x.translate(H,0);x.rotate(Math.PI/2)}else{x.translate(0,W);x.rotate(-Math.PI/2)}}
