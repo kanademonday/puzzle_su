@@ -38,7 +38,7 @@ lokasi bidang yang sudah / belum landing di Bhumi ATR. Bahasa UI & jawaban: **Ba
 - PANEL - KE AUTOCAD: KARTU INFO: `aturPanel(tutup)` (☰ / otomatis tutup bila lebar < 1100 px lewat `cekSempit`), `renderInfo()` kartu kiri atas saat panel tertutup + bidang terpilih; `ukurCanvas` menggeser `S.view.x` agar tampilan tidak bergeser
 - NO. HAK: `b.hak` = `normHak()` 5 angka terakhir dengan nol depan; tombol salin `cpBtn` (No. SU tanpa tahun `suTanpaTahun`, No. Hak, NIB)
 - UNDUH PAKET: `unduhPaket(jenis,daftar)` ZIP buatan sendiri (`buatZip`, `crc32`, tanpa kompresi): DXF (`teksDXF`) + CSV (`teksCSV`) + gambar/*.jpg + .jgw (`teksJGW`) + CARA_PAKAI.txt; jenis lengkap/gambar; per peta atau satu bidang
-- KE AUTOCAD: `lispBidang()` (entmake LWPOLYLINE+TEXT, Y dibalik, lalu MOVE + pause dari titik tengah: bidang menempel di kursor sampai diklik), `salinGambar()`, `simpanGambar()` (JPG + world file .jgw untuk MAPIINSERT)
+- KE AUTOCAD: `lispBidang()` (MULTI-BARIS ≤ ±200 karakter – baris raksasa gagal di command line; fungsi bantu psu:pl/psu:tx; MOVE+pause wajib baris terakhir; `unduhLisp()` = file .lsp untuk diseret ke AutoCAD; entmake LWPOLYLINE+TEXT, Y dibalik, lalu MOVE + pause dari titik tengah: bidang menempel di kursor sampai diklik), `salinGambar()`, `simpanGambar()` (JPG + world file .jgw untuk MAPIINSERT)
 - EKSPOR/IMPOR: JSON cadangan (gabung berdasarkan nomor + `diubah` terbaru), DXF R12 (Y dibalik, meter lokal), CSV, PNG
 
 ## Aturan kerja

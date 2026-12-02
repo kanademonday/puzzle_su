@@ -736,7 +736,7 @@ function renderSide(pesan,kosong){VER++;
     <label class="chk"><input type="checkbox" id="oLanjut" ${S.opt.lanjut?'checked':''}> Setelah simpan, langsung buka SU berikutnya</label>`}
   {const m=[...S.multi].filter(x=>d.includes(x));if(m.length>1){const L=m.reduce((a,x)=>a+luasPoly(x.poly)*x.s*x.s,0);
     h+=`<h3 id="multiJudul">${m.length} bidang dipilih</h3><div class="selbox"><div style="font-size:12px;line-height:1.6">${m.map(x=>`<b>${esc(x.no)}</b>`).join(', ')}<br><span style="color:var(--mut)">total ±${Math.round(L).toLocaleString('id')} m² • Ctrl+klik bidang untuk menambah / mengurangi • seret salah satu untuk menggeser semuanya</span></div>
-      <button class="pri" id="mAcad" style="width:100%;margin-top:6px">📋 Salin ${m.length} bidang ke AutoCAD</button><button id="mBatal" style="width:100%;margin-top:4px">✖ Batal pilih</button>
+      <button class="pri" id="mAcad" style="width:100%;margin-top:6px">📋 Salin ${m.length} bidang ke AutoCAD</button><button id="mLsp" style="width:100%;margin-top:4px" title="Kalau Ctrl+V di AutoCAD tidak jalan: unduh file .lsp lalu seret ke AutoCAD">💾 Unduh .lsp ${m.length} bidang</button><button id="mBatal" style="width:100%;margin-top:4px">✖ Batal pilih</button>
       <div style="font-size:11px;color:var(--mut);margin-top:3px">Pintasan: Ctrl+C = salin ke AutoCAD, Esc = batal pilih</div></div>`}}
   if(S.sel&&d.includes(S.sel)){const b=S.sel;
     h+=`<h3 id="selJudul">Bidang terpilih</h3><div class="selbox"><div class="ttl">${esc(b.no)}</div>
@@ -764,6 +764,7 @@ function renderSide(pesan,kosong){VER++;
     <label>Ke AutoCAD</label>
     <button id="aBidang" style="width:100%" title="Polyline seukuran luas asli + nomor pendaftaran">📐 Salin bidang ini ke AutoCAD</button>
     <button id="aSemua" style="width:100%;margin-top:4px" title="Semua bidang peta ini, posisi sesuai puzzle">📐 Salin semua bidang peta ini</button>
+    <div class="row" style="margin-top:4px"><button id="aLsp" title="Unduh .lsp bidang ini – seret filenya ke AutoCAD">💾 .lsp bidang ini</button><button id="aLspSemua" title="Unduh .lsp semua bidang peta ini">💾 .lsp semua</button></div>
     <button id="gPaket" style="width:100%;margin-top:4px" title="DXF bidang ini + gambar + world file dalam satu ZIP">📦 Unduh bidang ini (DXF + gambar)</button>
     <div class="row" style="margin-top:4px"><button id="gSalin" title="Salin gambar potongan, lalu Ctrl+V di AutoCAD">🖼️ Salin gambar</button><button id="gSimpan" title="JPG + world file (.jgw) untuk MAPIINSERT di AutoCAD Map 3D">💾 Simpan gambar</button></div>
     <div class="row" style="margin-top:8px"><button id="sEdit">✏️ Edit SU</button><button id="sDel" class="dan">🗑 Hapus</button></div></div>`}
@@ -806,7 +807,8 @@ function renderSide(pesan,kosong){VER++;
     S.view.x=cv.clientWidth/2-w[0]*S.view.z;S.view.y=cv.clientHeight/2-w[1]*S.view.z;draw();toast(`${labelTet(t)} belum ada SU-nya`,2000)}));
   on('aBidang','click',()=>salinKeAcad([S.sel]));
   on('mAcad','click',()=>salinKeAcad([...S.multi].filter(x=>bidangAktif().includes(x))));on('mBatal','click',()=>{S.multi.clear();renderSide();draw()});
-  on('aSemua','click',()=>salinKeAcad(bidangAktif()));
+  on('aSemua','click',()=>salinKeAcad(bidangAktif()));on('aLsp','click',()=>unduhLisp([S.sel]));on('aLspSemua','click',()=>unduhLisp(bidangAktif()));
+  on('mLsp','click',()=>unduhLisp([...S.multi].filter(x=>bidangAktif().includes(x))));
   on('gSalin','click',()=>salinGambar(S.sel));
   on('gSimpan','click',()=>simpanGambar(S.sel));on('gPaket','click',()=>unduhPaket('lengkap',[S.sel]));
   on('pSusun','click',()=>susunSemua());on('pBatal','click',batalTata);on('oAuto','change',e=>{S.opt.autoSusun=e.target.checked;lsSet('puzzleSU.autoSusun',e.target.checked?'1':'0')});
@@ -1313,19 +1315,30 @@ $('#stage').addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.fil
 // Koordinat AutoCAD = koordinat puzzle (meter), Y dibalik. Ukuran bidang sudah sesuai luas.
 const namaAman=t=>String(t).replace(/[^\w\-]+/g,'_');
 // LISP untuk ditempel di command line AutoCAD: bidang dibuat, lalu langsung MENEMPEL DI KURSOR (MOVE + pause); klik untuk menempatkan
-function lispBidang(daftar){const f=v=>v.toFixed(4),q=t=>String(t).replace(/["\\]/g,'');
-  const bag=daftar.map(b=>{const lay=b.status==='landing'?'SU_SUDAH_LANDING':b.offline?'SU_LANDING_OFFLINE':b.tidakAda?'SU_TIDAK_ADA_SPREADSHEET':'SU_BELUM_LANDING';const v=b.poly.map(p=>keDunia(b,p));
-    return `(entmake (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(8 . "${lay}") '(100 . "AcDbPolyline") (cons 90 ${v.length}) '(70 . 1) ${v.map(w=>`(list 10 ${f(w[0])} ${f(-w[1])})`).join(' ')})) (ssadd (entlast) psu:ss)`+
-      ` (entmake (list '(0 . "TEXT") '(8 . "NO_PENDAFTARAN") (list 10 ${f(b.x)} ${f(-b.y)} 0.0) '(40 . 1.5) '(1 . "${q(b.no)}") '(72 . 1) '(73 . 2) (list 11 ${f(b.x)} ${f(-b.y)} 0.0))) (ssadd (entlast) psu:ss)`+
-      (b.jalan||[]).map(j=>{const u=j.pts.map(p=>keDunia(b,p));return ` (entmake (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(8 . "JALAN") '(100 . "AcDbPolyline") (cons 90 ${u.length}) '(70 . 1) ${u.map(w=>`(list 10 ${f(w[0])} ${f(-w[1])})`).join(' ')})) (ssadd (entlast) psu:ss)`}).join('')});
+// LISP untuk AutoCAD, DIPECAH per baris pendek (≤ ±200 karakter): baris command line AutoCAD terbatas panjangnya, satu baris raksasa gagal ditempel.
+// Kurung yang belum ditutup membuat AutoCAD menunggu baris berikut (prompt "(_>"), jadi daftar titik panjang aman dibagi beberapa baris.
+function lispBidang(daftar){const f=v=>v.toFixed(3),q=t=>String(t).replace(/["\\]/g,''),L=[];
+  L.push('(setq psu:ss (ssadd))');
+  L.push('(defun psu:pl (lay pts) (entmake (append (list (quote (0 . "LWPOLYLINE")) (quote (100 . "AcDbEntity")) (cons 8 lay)');
+  L.push(' (quote (100 . "AcDbPolyline")) (cons 90 (length pts)) (quote (70 . 1))) (mapcar (quote (lambda (p) (cons 10 p))) pts)))');
+  L.push(' (ssadd (entlast) psu:ss))');
+  L.push('(defun psu:tx (x y s) (entmake (list (quote (0 . "TEXT")) (quote (8 . "NO_PENDAFTARAN")) (list 10 x y 0.0) (quote (40 . 1.5))');
+  L.push(' (cons 1 s) (quote (72 . 1)) (quote (73 . 2)) (list 11 x y 0.0))) (ssadd (entlast) psu:ss))');
+  const pl=(lay,v)=>{L.push(`(psu:pl "${lay}" (list`);for(let i=0;i<v.length;i+=6)L.push(' '+v.slice(i,i+6).map(w=>`(list ${f(w[0])} ${f(-w[1])})`).join(' '));L.push('))')};
+  daftar.forEach(b=>{const lay=b.status==='landing'?'SU_SUDAH_LANDING':b.offline?'SU_LANDING_OFFLINE':b.tidakAda?'SU_TIDAK_ADA_SPREADSHEET':'SU_BELUM_LANDING';
+    pl(lay,b.poly.map(p=>keDunia(b,p)));L.push(`(psu:tx ${f(b.x)} ${f(-b.y)} "${q(b.no)}")`);(b.jalan||[]).forEach(j=>pl('JALAN',j.pts.map(p=>keDunia(b,p))))});
   const cx=daftar.reduce((a,b)=>a+b.x,0)/daftar.length,cy=daftar.reduce((a,b)=>a+b.y,0)/daftar.length;
-  return `(progn (setq psu:ss (ssadd)) ${bag.join(' ')} (princ "\\nPuzzle SU: gerakkan mouse lalu KLIK untuk menempatkan ${daftar.length} bidang (Esc lalu U = batal).")`+
-    ` (command "_.MOVE" psu:ss "" "_non" (trans (list ${f(cx)} ${f(-cy)} 0.0) 0 1) pause) (setq psu:ss nil) (princ "\\nPuzzle SU: ${daftar.length} bidang ditempatkan.") (princ))`}
+  L.push(`(princ "\\nPuzzle SU: gerakkan mouse lalu KLIK untuk menempatkan ${daftar.length} bidang.")`);
+  // MOVE dengan pause harus baris TERAKHIR: setelah itu AutoCAD menunggu klik, baris lain tidak boleh ikut masuk sebagai input
+  L.push(`(progn (command "_.MOVE" psu:ss "" "_non" (trans (list ${f(cx)} ${f(-cy)} 0.0) 0 1) pause) (setq psu:ss nil) (princ))`);
+  return L.join('\n')+'\n'}
+function unduhLisp(daftar){if(!daftar.length)return;download(`puzzle_su_${daftar.length}_bidang.lsp`,lispBidang(daftar),'text/plain');
+  toast('File .lsp diunduh. Di AutoCAD: SERET file .lsp itu ke dalam gambar (atau APPLOAD → pilih file → Load) → bidang menempel di kursor, klik untuk menempatkan.',8000)}
 async function salinTeks(t){try{await navigator.clipboard.writeText(t);return true}catch(e){}
   const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;left:-9999px';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();return ok}
 async function salinKeAcad(daftar){if(!daftar.length)return;const ok=await salinTeks(lispBidang(daftar));
   const L=daftar.reduce((s,b)=>s+luasPoly(b.poly)*b.s*b.s,0);
-  toast(ok?`Tersalin ${daftar.length} bidang (${Math.round(L)} m²). Di AutoCAD: klik command line, Ctrl+V, Enter → bidang menempel di kursor, klik untuk menempatkan (lalu ROTATE bila perlu).`:'Browser menolak menyalin. Buka aplikasi dari kanademonday.github.io/puzzle_su lalu coba lagi.',6000)}
+  toast(ok?`Tersalin ${daftar.length} bidang (${Math.round(L)} m²). Di AutoCAD: KLIK DULU kotak command line di bawah (bukan gambarnya), Ctrl+V, Enter → bidang menempel di kursor, klik untuk menempatkan. Tidak bisa? pakai tombol 💾 .lsp lalu seret filenya ke AutoCAD.`:'Browser menolak menyalin. Buka aplikasi dari kanademonday.github.io/puzzle_su lalu coba lagi.',6000)}
 function dataKeBlob(u){const [h,d]=u.split(','),m=h.match(/:(.*?);/)[1],b=atob(d),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new Blob([a],{type:m})}
 async function dataGambar(b){const r=await dbGet('img',b.img);if(!r)throw new Error('Gambar bidang tidak ditemukan');return r.data}
 async function salinGambar(b){try{const d=await dataGambar(b);
