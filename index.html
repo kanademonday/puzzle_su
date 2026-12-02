@@ -313,7 +313,7 @@ function keLokal(b,w){const dx=w[0]-b.x,dy=w[1]-b.y,co=Math.cos(b.rot),si=Math.s
 function hitungSkala(b){const a=luasPoly(b.poly);if(b.luas>0&&a>0)return Math.sqrt(b.luas/a);return b.s||0.1}
 
 /* ================= PENYIMPANAN (IndexedDB) ================= */
-const S={peta:[],bidang:[],aktif:null,sel:null,view:{x:0,y:0,z:1},filterKel:lsGet('puzzleSU.filterKel')||'',opt:{img:true,garis:true,snap:true,alpha:.8,lanjut:true,autoSusun:lsGet('puzzleSU.autoSusun')!=='0'},antrian:[]};
+const S={peta:[],bidang:[],aktif:null,sel:null,multi:new Set(),view:{x:0,y:0,z:1},filterKel:lsGet('puzzleSU.filterKel')||'',opt:{img:true,garis:true,snap:true,alpha:.8,lanjut:true,autoSusun:lsGet('puzzleSU.autoSusun')!=='0'},antrian:[]};
 let db=null;const memImg=new Map();const imgEl=new Map();
 function openDB(){return new Promise(res=>{try{const r=indexedDB.open('puzzleSU',2);r.onupgradeneeded=()=>{const d=r.result;['peta','bidang','img','antrian'].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:'id'})})};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
 function dbAll(st){return new Promise(res=>{if(!db)return res(st==='img'?[...memImg.values()]:[]);try{const q=db.transaction(st).objectStore(st).getAll();q.onsuccess=()=>res(q.result||[]);q.onerror=()=>res([])}catch(e){res([])}})}
@@ -614,7 +614,7 @@ function gambar(){
     if(im){const pc=potongan(b,im),layar=pc.bw*b.s*v.z*DPR;ctx.save();ctx.globalAlpha=S.opt.alpha*(redup?.2:1);
       ctx.drawImage(tingkatPot(b,pc,layar),pc.bx,pc.by,pc.bw,pc.bh);ctx.restore()}
     ctx.fillStyle=warna+(im?(kd?'40':'26'):'55');ctx.fill();
-    ctx.lineWidth=(b===S.sel?3.5:kd?4.5:2)/(v.z*b.s);ctx.strokeStyle=b===S.sel?COL.sel:warna;ctx.stroke();
+    const pil=b===S.sel||S.multi.has(b);ctx.lineWidth=(pil?3.5:kd?4.5:2)/(v.z*b.s);ctx.strokeStyle=pil?COL.sel:warna;ctx.stroke();
     ctx.restore()}
   ctx.setTransform(DPR,0,0,DPR,0,0);
   const info=infoTetangga(daftar);
@@ -633,7 +633,7 @@ function gambar(){
     label(k.no,s[0],s[1],pilih?'#fff':'#4b5160',pilih?'#f59e0bf0':'#f1f2f4e6',pilih?13:11,pilih)});
   // nomor pendaftaran tiap bidang
   for(const b of urut){const s=w2s([b.x,b.y]),kd=kMap&&kMap.get(b);if(kMap&&b.status!=='landing'&&!kd&&!khusus(b))ctx.globalAlpha=.35;
-    label(b.no+(b.raguPeta?' ❓':''),s[0],s[1],'#fff',(b===S.sel?COL.sel:kd?wK(kd):wB(b))+'f0',13);ctx.globalAlpha=1}
+    label(b.no+(b.raguPeta?' ❓':''),s[0],s[1],'#fff',(b===S.sel||S.multi.has(b)?COL.sel:kd?wK(kd):wB(b))+'f0',13);ctx.globalAlpha=1}
   // tetangga yang dicatat dari SU bidang terpilih (termasuk yang sudah didigitasi)
   if(S.sel&&daftar.includes(S.sel))(S.sel.tetangga||[]).forEach(t=>{const s=w2s(keDunia(S.sel,[t.x,t.y]));
     ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(s[0],s[1],5,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();label(labelTet(t),s[0],s[1]-15,'#7c4a03','#fff3d6f2',12)});
@@ -659,17 +659,24 @@ let P=null;
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);const r=cv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,w=s2w(sx,sy);
   if(S.sel&&S.sel.petaId===S.aktif&&!S.sel.kunci){const h=w2s(posHandle(S.sel));if(Math.hypot(h[0]-sx,h[1]-sy)<12){P={m:'rot',b:S.sel};return}}
   const b=hit(w);
-  if(b&&e.button===0){S.sel=b;S.kosongSel=null;P={m:b.kunci?'pan':'move',b,dx:w[0]-b.x,dy:w[1]-b.y,sx,sy,vx:S.view.x,vy:S.view.y,gerak:false};renderSide();draw();return}
+  // Ctrl+klik: tambah / kurangi bidang dari pilihan (untuk disalin ke AutoCAD bersama atau digeser bersama)
+  if(b&&e.button===0&&(e.ctrlKey||e.metaKey)){if(!S.multi.size&&S.sel&&S.sel!==b&&bidangAktif().includes(S.sel))S.multi.add(S.sel);
+    if(S.multi.has(b)){S.multi.delete(b);if(S.sel===b)S.sel=[...S.multi].pop()||null}else{S.multi.add(b);S.sel=b}
+    if(S.multi.size===1&&S.sel){S.multi.clear()}S.kosongSel=null;P=null;renderSide();draw();return}
+  if(b&&e.button===0){if(!S.multi.has(b))S.multi.clear();S.sel=b;S.kosongSel=null;
+    const grup=S.multi.size>1?[...S.multi].filter(x=>!x.kunci).map(x=>({b:x,dx:w[0]-x.x,dy:w[1]-x.y})):null;
+    P={m:b.kunci&&!grup?'pan':'move',b,grup,dx:w[0]-b.x,dy:w[1]-b.y,sx,sy,vx:S.view.x,vy:S.view.y,gerak:false};renderSide();draw();return}
   const k=hitKosong(w);if(k){P=null;tawarKosong(k);return}
   P={m:'pan',sx,sy,vx:S.view.x,vy:S.view.y,gerak:false,klikKosong:true}});
 cv.addEventListener('pointermove',e=>{if(!P)return;const r=cv.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,w=s2w(sx,sy);
-  if(P.m==='move'){P.b.x=w[0]-P.dx;P.b.y=w[1]-P.dy;P.gerak=true}
+  if(P.m==='move'){if(P.grup)P.grup.forEach(g=>{g.b.x=w[0]-g.dx;g.b.y=w[1]-g.dy});else{P.b.x=w[0]-P.dx;P.b.y=w[1]-P.dy}P.gerak=true}
   else if(P.m==='rot'){let a=Math.atan2(w[1]-P.b.y,w[0]-P.b.x)+Math.PI/2;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);P.b.rot=a;P.gerak=true;updRot()}
   else{if(Math.hypot(sx-P.sx,sy-P.sy)>3)P.gerak=true;S.view.x=P.vx+sx-P.sx;S.view.y=P.vy+sy-P.sy}draw()});
 cv.addEventListener('pointerup',()=>{if(!P)return;
-  if(P.m==='move'&&P.gerak){if(snap(P.b))toast('Titik sudut menempel ke bidang tetangga',1500);simpanBidang(P.b)}
+  if(P.m==='move'&&P.gerak&&P.grup){P.grup.forEach(g=>simpanBidang(g.b));VER++}
+  else if(P.m==='move'&&P.gerak){if(snap(P.b))toast('Titik sudut menempel ke bidang tetangga',1500);simpanBidang(P.b)}
   if(P.m==='rot')simpanBidang(P.b);
-  if(P.klikKosong&&!P.gerak&&(S.sel||S.kosongSel)){S.sel=null;S.kosongSel=null;renderSide()}P=null;draw()});
+  if(P.klikKosong&&!P.gerak&&(S.sel||S.kosongSel||S.multi.size)){S.sel=null;S.kosongSel=null;S.multi.clear();renderSide()}P=null;draw()});
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoomDi(e.deltaY<0?1.15:1/1.15,e.clientX-r.left,e.clientY-r.top)},{passive:false});
 cv.addEventListener('dblclick',e=>{const r=cv.getBoundingClientRect(),b=hit(s2w(e.clientX-r.left,e.clientY-r.top));if(b)bukaEditor(b)});
 window.addEventListener('keydown',e=>{if(E.open||!S.sel||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;const b=S.sel;if(b.kunci)return;
@@ -727,6 +734,10 @@ function renderSide(pesan,kosong){VER++;
       <div><b>${esc(a.no||'no. ?')}</b><br>${a.su?'SU '+esc(a.su)+(a.tahun?'/'+esc(a.tahun):''):'SU ?'}${a.hal&&a.hal.length>1?' • hal '+(a.gi+1):''}${a.luas?' • '+a.luas+' m²':''}<br><span class="bdg">${a.status==='proses'?'membuka…':'✓ siap digitasi'}</span>${a.aiTunggu?`<br><span class="bdg" style="background:#e8efff;color:#1e40af">🤖 ${AIQ.kini===a?'sedang dibaca AI':'menunggu baca AI'}</span>`:''}${dob(a)?`<br><span class="bdg" style="background:#ffd6e0;color:#a61e4d">⚠ sudah jadi bidang ${esc(dob(a))} – buang ✕</span>`:''}${a.status!=='proses'&&!a.aiTunggu&&a.pesan?`<br><span class="bdg" style="background:#fff1d6" title="${esc(a.pesan)}">⚠ luas/nomor belum terbaca</span>`:''}</div>
       ${a.status!=='proses'?`<button class="x" data-qx="${a.id}" title="Buang dari antrian">✕</button><button class="x" style="right:30px" data-qr="${a.id}" title="Baca ulang otomatis">↻</button>`:''}</div>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="oLanjut" ${S.opt.lanjut?'checked':''}> Setelah simpan, langsung buka SU berikutnya</label>`}
+  {const m=[...S.multi].filter(x=>d.includes(x));if(m.length>1){const L=m.reduce((a,x)=>a+luasPoly(x.poly)*x.s*x.s,0);
+    h+=`<h3 id="multiJudul">${m.length} bidang dipilih</h3><div class="selbox"><div style="font-size:12px;line-height:1.6">${m.map(x=>`<b>${esc(x.no)}</b>`).join(', ')}<br><span style="color:var(--mut)">total ±${Math.round(L).toLocaleString('id')} m² • Ctrl+klik bidang untuk menambah / mengurangi • seret salah satu untuk menggeser semuanya</span></div>
+      <button class="pri" id="mAcad" style="width:100%;margin-top:6px">📋 Salin ${m.length} bidang ke AutoCAD</button><button id="mBatal" style="width:100%;margin-top:4px">✖ Batal pilih</button>
+      <div style="font-size:11px;color:var(--mut);margin-top:3px">Pintasan: Ctrl+C = salin ke AutoCAD, Esc = batal pilih</div></div>`}}
   if(S.sel&&d.includes(S.sel)){const b=S.sel;
     h+=`<h3 id="selJudul">Bidang terpilih</h3><div class="selbox"><div class="ttl">${esc(b.no)}</div>
     <div style="font-size:12px;color:var(--mut)">${b.luas?b.luas+' m²':'luas belum diisi'}</div>
@@ -794,6 +805,7 @@ function renderSide(pesan,kosong){VER++;
     if(o){if(o.petaId!==S.aktif){S.aktif=o.petaId;lsSet('puzzleSU.aktif',S.aktif);renderSel();fit()}return fokus(o)}if(!t)return;const w=keDunia(b,[t.x,t.y]);
     S.view.x=cv.clientWidth/2-w[0]*S.view.z;S.view.y=cv.clientHeight/2-w[1]*S.view.z;draw();toast(`${labelTet(t)} belum ada SU-nya`,2000)}));
   on('aBidang','click',()=>salinKeAcad([S.sel]));
+  on('mAcad','click',()=>salinKeAcad([...S.multi].filter(x=>bidangAktif().includes(x))));on('mBatal','click',()=>{S.multi.clear();renderSide();draw()});
   on('aSemua','click',()=>salinKeAcad(bidangAktif()));
   on('gSalin','click',()=>salinGambar(S.sel));
   on('gSimpan','click',()=>simpanGambar(S.sel));on('gPaket','click',()=>unduhPaket('lengkap',[S.sel]));
@@ -813,19 +825,26 @@ function renderSide(pesan,kosong){VER++;
   on('oAl','input',e=>{S.opt.alpha=+e.target.value;draw()});
   updRot();renderInfo();
   // bidang baru dipilih: gulir panel kiri ke informasinya
-  if(S.sel!==S.selDigulir){S.selDigulir=S.sel;const j=side.querySelector('#selJudul');if(j)side.scrollTo({top:Math.max(0,j.offsetTop-side.offsetTop-6),behavior:'smooth'})}}
+  if(S.sel!==S.selDigulir){S.selDigulir=S.sel;const j=side.querySelector('#multiJudul')||side.querySelector('#selJudul');if(j)side.scrollTo({top:Math.max(0,j.offsetTop-side.offsetTop-6),behavior:'smooth'})}}
 
 /* Kartu info kiri atas: hanya saat panel ditutup dan ada bidang terpilih (melayang, tidak menggeser tampilan) */
 function renderInfo(){const k=$('#infoKartu'),b=S.sel,tampil=document.body.classList.contains('panelTutup')&&b&&bidangAktif().includes(b);k.hidden=!tampil;if(!tampil)return;
   const row=(l,v,c)=>`<div class="ir"><span>${l}</span><b>${esc(v||'–')}</b>${c?cpBtn(c):''}</div>`;
   k.innerHTML=`<div class="ik1" style="background:${wB(b)}">${esc(b.no)}${b.raguPeta?' ❓':''}<small>${stTeks(b)}${b.raguPeta?' • ragu peta':''}</small></div>`+row('No. SU',b.su,suTanpaTahun(b))+row('No. Hak',b.hak,b.hak)+row('NIB',b.nib,b.nib)+row('Luas',b.luas?b.luas+' m²':'')+
-    `<div class="row" style="padding:6px 10px;border-top:1px solid #f0f1f4"><button id="ikEdit">✏️ Edit SU</button><button id="ikPanel">☰ Buka panel</button></div>`;
+    `<div class="row" style="padding:6px 10px;border-top:1px solid #f0f1f4"><button id="ikEdit">✏️ Edit SU</button><button id="ikPanel">☰ Buka panel</button></div>`+
+    (S.multi.size>1?`<div class="row" style="padding:6px 10px;border-top:1px solid #f0f1f4"><button class="pri" id="ikMulti">📋 Salin ${S.multi.size} bidang terpilih ke AutoCAD</button></div>`:'');
+  if($('#ikMulti'))$('#ikMulti').onclick=()=>salinKeAcad([...S.multi].filter(x=>bidangAktif().includes(x)));
   $('#ikEdit').onclick=()=>bukaEditor(b);$('#ikPanel').onclick=()=>aturPanel(false)}
 document.addEventListener('click',e=>{const c=e.target.closest&&e.target.closest('[data-cp]');if(!c)return;e.stopPropagation();salinTeks(c.dataset.cp).then(ok=>toast(ok?'Tersalin: '+c.dataset.cp:'Browser menolak menyalin',2000))},true);
 function aturPanel(tutup){document.body.classList.toggle('panelTutup',tutup);$('#btnSide').classList.toggle('on',!tutup);renderInfo()}
 // layar sempit (split screen): panel otomatis ditutup; lebar lagi: dibuka
 let sempitLama=null;function cekSempit(){const sempit=window.innerWidth<1100;if(sempit!==sempitLama){sempitLama=sempit;aturPanel(sempit)}}
 window.addEventListener('resize',cekSempit);
+// pilihan banyak bidang: Ctrl+C = salin ke AutoCAD, Esc = batal pilih (tidak berlaku saat mengetik / editor SU terbuka)
+window.addEventListener('keydown',e=>{if(E.open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  const m=[...S.multi].filter(x=>bidangAktif().includes(x));
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&!String(getSelection())){const daf=m.length>1?m:S.sel&&bidangAktif().includes(S.sel)?[S.sel]:[];if(daf.length){e.preventDefault();salinKeAcad(daf)}}
+  if(e.key==='Escape'&&S.multi.size){S.multi.clear();renderSide();draw()}});
 
 /* ================= EDITOR SU ================= */
 const E={open:false,b:null,img:null,imgId:null,imgData:null,poly:[],tet:[],jalan:[],jalanBaru:[],smb:null,closed:false,mode:'batas',v:{x:0,y:0,z:1},drag:null,popIdx:-1,popPt:null,saran:[],draft:null,stack:[],hi:0,halState:{}};
